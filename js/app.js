@@ -1,5 +1,5 @@
 /* MaçPanel arayüzü: skor ve oran listesi, canlı saha panelleri, istatistik kartları,
-   kupon, kayıtlı kuponlar ve hedef takibi. Veriler ESPN'den gerçek maçlar (live.js) ya da,
+   kupon, kayıtlı kuponlar ve hedef takibi. Veriler 365Scores'tan gerçek maçlar (live.js) ya da,
    dış veriye ulaşılamayan yerlerde, saatle senkron simülasyondur (sim.js). */
 (function () {
   'use strict';
@@ -83,7 +83,7 @@
     d.push('<symbol id="fl-eu" viewBox="0 0 30 20"><rect width="30" height="20" fill="#003399"/>' + eu + '</symbol>');
     doc.body.insertAdjacentHTML('beforeend', '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>' + d.join('') + '</defs></svg>');
   }
-  // gerçek veride armalar ESPN'den gelir; yüklenemezse takım renkli kalkan çizilir
+  // gerçek veride armalar 365Scores'tan gelir; yüklenemezse takım renkli kalkan çizilir
   const BADF = new Set();
   const shield = (t) => '<svg class="bd" viewBox="0 0 20 24" aria-hidden="true"><path d="' + SHIELD + '" fill="' + t.c1 + '"/><path d="M10 1.2 18.6 4.2V11.4C18.6 17 14.9 20.8 10 22.9Z" fill="' + t.c2 + '" opacity=".9"/><path d="' + SHIELD + '" fill="none" stroke="rgba(255,255,255,.5)" stroke-width="1"/></svg>';
   const badge = (t) => {
@@ -476,7 +476,7 @@
     return mn > 90 ? '90+' + (mn - 90) + "'" : mn + "'";
   }
   function clkTxt(m, st) {
-    if (st.live) return minTxt(m, st);
+    if (st.live) return st.sec != null && (st.ph === '1H' || st.ph === '2H') ? mmss(st.sec) : minTxt(m, st);
     if (st.ph === 'pre') return hhmm(m.ko);
     if (st.ph === 'HT') return 'DA';
     if (st.ph === 'FT') return 'MS';
@@ -552,7 +552,7 @@
   function searchOk(m) {
     const q = norm(S.q.trim());
     if (!q) return true;
-    return [m.L.name, m.home.name, m.away.name, m.home.code, m.away.code, m.home.espn, m.away.espn].some((x) => x && norm(x).indexOf(q) >= 0);
+    return [m.L.name, m.home.name, m.away.name, m.home.code, m.away.code, m.home.raw, m.away.raw].some((x) => x && norm(x).indexOf(q) >= 0);
   }
   function rowHTML(m) {
     const st = ST(m);
@@ -975,7 +975,7 @@
 
   /* ---------- gerçek veri sahası ----------
      Oyuncu konumu verisi yok: top, son olayın sahadaki yerinde durur, etiket olayı ve dakikasını söyler.
-     ESPN'in konum verdiği liglerde (ör. Premier League) yer gerçektir, diğerlerinde yaklaşıktır. */
+     Şutların yeri 365Scores'un şut haritasından gelir ve gerçektir; korner, faul, taç gibi olayların yeri yaklaşıktır. */
   function buildLive(el, m) {
     const id = ++pid;
     let stripes = '';
@@ -1212,7 +1212,7 @@
       '<div class="kv big"><span>Olası kazanç</span><b>' + esc(fmtTL(win)) + '</b></div>' +
       (bad ? '<p class="warn">' + bad + ' seçim şu an oynanamıyor (askıda ya da kapandı). Kaldırınca kaydedebilirsin.</p>' : '') +
       '<div class="acts"><button class="btn" type="button" data-act="slip-clear">Temizle</button><button class="btn pri" type="button" data-act="save"' + (bad || !(stake > 0) ? ' disabled' : '') + '>Kuponu kaydet</button></div>' +
-      '<p class="note">' + (LIVE ? 'Sanal kupon: para yatırılmaz. Oranlar DraftKings\'in (ESPN üzerinden) canlı oranlarıdır; ≈ işaretliler bu oranlardan modelle hesaplanır. Kendi sitendeki oranı yazmak için orana dokun.' : 'Sanal kupon: para yatırılmaz, oranlar simülasyondan hesaplanır.') + '</p></div>';
+      '<p class="note">' + (LIVE ? 'Sanal kupon: para yatırılmaz. İşaretsiz oranlar Bet365\'in (365Scores üzerinden) gerçek oranlarıdır; ≈ işaretliler bu oranlardan modelle hesaplanır. Kendi sitendeki oranı yazmak için orana dokun.' : 'Sanal kupon: para yatırılmaz, oranlar simülasyondan hesaplanır.') + '</p></div>';
   }
   function couponState(cp) {
     let won = 0, lost = 0;
@@ -1423,12 +1423,22 @@
       const p0 = Math.round((st.pos[0] / (st.pos[0] + st.pos[1])) * 100);
       L.push(['Topla oynama', p0, 100 - p0, (v) => '%' + v]);
     }
+    if (has('xg')) L.push(['Gol beklentisi (xG)', C.xg[0], C.xg[1], (v) => v.toFixed(2)]);
     L.push(['Toplam şut', C.shots[0], C.shots[1]], ['İsabetli şut', C.sot[0], C.sot[1]], ['İsabetsiz şut', C.offt[0], C.offt[1]]);
     if (has('blk')) L.push(['Engellenen şut', C.blk[0], C.blk[1]]);
+    if (has('sib')) L.push(['Ceza sahası içinden şut', C.sib[0], C.sib[1]]);
+    if (has('bigc')) L.push(['Net gol fırsatı', C.bigc[0], C.bigc[1]]);
+    if (has('post')) L.push(['Direkten dönen', C.post[0], C.post[1]]);
     L.push(['Korner', C.cor[0], C.cor[1]]);
     if (m.sumAt) L.push(['Kaleci kurtarışı', C.saves[0], C.saves[1]]);
     L.push(['Faul', C.fouls[0], C.fouls[1]], ['Sarı kart', C.yc[0], C.yc[1]], ['Kırmızı kart', C.rc[0], C.rc[1]]);
     if (m.sumAt) L.push(['Ofsayt', C.offs[0], C.offs[1]]);
+    if (has('att')) L.push(['Atak', C.att[0], C.att[1]]);
+    if (has('dang')) L.push(['Tehlikeli atak', C.dang[0], C.dang[1]]);
+    if (has('kp')) L.push(['Kilit pas', C.kp[0], C.kp[1]]);
+    if (has('fk')) L.push(['Serbest vuruş', C.fk[0], C.fk[1]]);
+    if (has('thr')) L.push(['Taç', C.thr[0], C.thr[1]]);
+    if (has('gk')) L.push(['Kale vuruşu', C.gk[0], C.gk[1]]);
     if (has('pas')) L.push(['Pas', C.pas[0], C.pas[1]], ['Pas isabeti', m.pacc[0], m.pacc[1], (v) => '%' + v]);
     if (has('crs')) L.push(['Orta', C.crs[0], C.crs[1]]);
     if (has('tk')) L.push(['Müdahale', C.tk[0], C.tk[1]]);
@@ -1436,7 +1446,7 @@
     if (has('clr')) L.push(['Uzaklaştırma', C.clr[0], C.clr[1]]);
     if (has('subs')) L.push(['Oyuncu değişikliği', C.subs[0], C.subs[1]]);
     const none = !st.pos && !has('shots') && !has('cor') && !has('fouls');
-    return (none ? '<p class="note">ESPN bu maç için henüz istatistik yayınlamadı.</p>' : !m.sumAt ? '<p class="note">Ayrıntılı istatistikler yükleniyor…</p>' : '') + L.map((r) => bar(r[0], r[1], r[2], cols, r[3])).join('');
+    return (none ? '<p class="note">365Scores bu maç için henüz istatistik yayınlamadı.</p>' : !m.sumAt ? '<p class="note">Ayrıntılı istatistikler yükleniyor…</p>' : '') + L.map((r) => bar(r[0], r[1], r[2], cols, r[3])).join('');
   }
   function statRows(m, st) {
     if (LIVE) return statRowsLive(m, st);
@@ -1516,7 +1526,7 @@
       if (e.t === 'safe' || e.t === 'sub') continue;
       feed.push('<li data-k="f' + i + '"><span class="mn">' + esc(evMin(e)) + '</span><span>' + (e.s >= 0 ? '<b>' + esc(m.t[e.s].code) + '</b> ' : '') + esc(evLabel(e)) + (e.xg ? ' <em>xG ' + e.xg.toFixed(2) + '</em>' : '') + '</span></li>');
     }
-    const ln = LIVE ? '<p class="note">' + (m.pbp ? 'Akış ESPN\'in canlı anlatımından; sahadaki konumlar gerçektir.' : 'Bu ligde ESPN yalnızca istatistik ve önemli olay veriyor; akış istatistik değişimlerinden çıkarılır, sahadaki konumlar yaklaşıktır.') + '</p>' : '';
+    const ln = LIVE ? '<p class="note">' + (m.pbp ? 'Şutlar 365Scores\'un şut haritasından gelir, sahadaki yerleri gerçektir. Korner, faul, taç ve ofsayt istatistik değişimlerinden çıkarılır, yerleri yaklaşıktır.' : 'Bu maç için şut haritası yok; akış istatistik değişimlerinden çıkarılır, sahadaki konumlar yaklaşıktır.') + '</p>' : '';
     return '<h4>Önemli anlar</h4>' + key + '<h4>Canlı akış</h4>' + ln + (feed.length ? '<ol class="feed">' + feed.join('') + '</ol>' : '<p class="empty">Maç başlayınca olaylar burada akacak.</p>');
   }
   function linesAround(cur, mu, n) {
@@ -1532,7 +1542,7 @@
     const lines = (stat, side, n) => linesAround(SIM.count(st, stat, side, 0), expected(m, st, stat, side), n);
     const h1 = st.ph === 'pre' || st.ph === '1H';
     const src = LIVE ? SIM.srcOf(m, st) : '';
-    const nt = !LIVE ? 'Oranlar maçın gidişine göre canlı değişir. Seçmek için dokun.' : src ? 'Maç sonucu ve ana alt/üst çizgisi ' + src + ' oranıdır (ESPN üzerinden); ≈ işaretli oranlar bu oranlardan modelle hesaplanır.' : 'Bu maç için şu an piyasa oranı yok; ≈ işaretli oranlar skor ve süreye göre modelden hesaplanır.';
+    const nt = !LIVE ? 'Oranlar maçın gidişine göre canlı değişir. Seçmek için dokun.' : src ? 'İşaretsiz oranlar ' + src + '\'in (365Scores üzerinden) gerçek oranlarıdır; ≈ işaretli oranlar bu oranlara uydurulan modelden hesaplanır.' : 'Bu maç için şu an piyasa oranı yok; ≈ işaretli oranlar skor ve süreye göre modelden hesaplanır.';
     return (st.ph === 'FT' || st.et ? '<p class="note">' + (st.et ? 'Uzatmalar oynanıyor; bahisler 90 dakikaya göre kapandı.' : 'Maç bitti; tüm bahisler kapandı.') + '</p>' : '<p class="note">' + nt + '</p>') +
       sec('Maç sonucu', row('1x2', [['1', '1 · ' + m.home.code], ['X', 'X'], ['2', '2 · ' + m.away.code]])) +
       sec('Çifte şans', row('dc', [['1X', '1X'], ['12', '12'], ['X2', 'X2']])) +
@@ -1542,6 +1552,7 @@
       sec(m.home.name + ' gol alt/üst', ou('goals', 0, 0, lines('goals', 0, 3))) +
       sec(m.away.name + ' gol alt/üst', ou('goals', 1, 0, lines('goals', 1, 3))) +
       sec('Toplam korner alt/üst', ou('cor', 2, 0, lines('cor', 2, 5))) +
+      sec('Toplam isabetli şut alt/üst', ou('sot', 2, 0, lines('sot', 2, 4))) +
       sec('Toplam kart alt/üst', ou('cards', 2, 0, lines('cards', 2, 4)));
   }
   function targetTab(m, st) {
@@ -1625,7 +1636,7 @@
       el.dataset.t = t;
       el.innerHTML = '<i class="dot"></i>' + t;
     }
-    el.title = 'Kaynak: ESPN (site.api.espn.com), oranlar DraftKings. ' + (s.ok ? 'Son güncelleme ' + Math.max(0, Math.round(s.age / 1000)) + ' sn önce.' : 'Henüz veri alınamadı.');
+    el.title = 'Kaynak: 365Scores (webws.365scores.com), oranlar Bet365. ' + (s.ok ? 'Son güncelleme ' + Math.max(0, Math.round(s.age / 1000)) + ' sn önce.' : 'Henüz veri alınamadı.') + (!ok && s.lastErr ? ' Son hata: ' + s.lastErr + '.' : '');
   }
   function renderHeader() {
     renderMode();
@@ -2068,14 +2079,14 @@
         mode.classList.add('live');
         mode.innerHTML = '<i class="dot"></i>Canlı veri';
       }
-      if (foot) foot.textContent = 'Skor, dakika, istatistik ve önemli olaylar ESPN\'den gelir; yayına göre 15–60 sn gecikebilir. 1-X-2 ve ana alt/üst oranları DraftKings\'in ESPN\'de yayınlanan oranlarıdır; ≈ işaretli oranlar bu oranlara uydurulan modelden hesaplanır. Kuponlar sanaldır, para yatırılmaz.';
+      if (foot) foot.textContent = 'Skor, maç saati, istatistikler, şut haritası ve önemli olaylar 365Scores\'tan gelir; yayına göre 15–60 sn gecikebilir. İşaretsiz oranlar Bet365\'in 365Scores\'ta yayınlanan oranlarıdır; ≈ işaretli oranlar bu oranlara uydurulan modelden hesaplanır. Kuponlar sanaldır, para yatırılmaz.';
       const b = $('#mkts [data-v="ou25"]');
       if (b) b.textContent = 'Alt/Üst';
     } else if (ban && MODE.why && MODE.why !== 'forced') {
       ban.hidden = false;
       ban.innerHTML = MODE.why === 'host'
-        ? '<span>claude.ai içinde sayfalar dış veri kaynaklarına bağlanamadığı için burada <b>simülasyon</b> çalışıyor. Aynı site bilgisayarında ya da bir web sunucusunda açıldığında ESPN\'den gerçek maçları çeker.</span><button class="ib sm" type="button" data-act="bclose" aria-label="Kapat">' + I.x + '</button>'
-        : '<span>Gerçek maç verisine (ESPN) şu an ulaşılamadı; şimdilik <b>simülasyon</b> gösteriliyor.</span><button class="btn sm" type="button" data-act="retry">Yeniden dene</button>';
+        ? '<span>claude.ai içinde sayfalar dış veri kaynaklarına bağlanamadığı için burada <b>simülasyon</b> çalışıyor. Aynı site bilgisayarında ya da bir web sunucusunda açıldığında 365Scores\'tan gerçek maçları çeker.</span><button class="ib sm" type="button" data-act="bclose" aria-label="Kapat">' + I.x + '</button>'
+        : '<span>Gerçek maç verisine (365Scores) şu an ulaşılamadı' + (MODE.err ? ' <em>(' + esc(MODE.err) + ')</em>' : '') + '; şimdilik <b>simülasyon</b> gösteriliyor.</span><button class="btn sm" type="button" data-act="retry">Yeniden dene</button>';
     }
   }
   function boot(data) {
@@ -2138,7 +2149,11 @@
       await MP.live.start();
       return { mode: 'live', why: '' };
     } catch (e) {
-      return { mode: 'sim', why: 'net' };
+      let err = '';
+      try {
+        err = String((MP.live.status && MP.live.status().lastErr) || '');
+      } catch (x) {}
+      return { mode: 'sim', why: 'net', err: err === 'bağlantı kurulamadı' ? 'tarayıcı bağlantıyı kuramadı ya da engelledi' : err };
     } finally {
       if (bt) bt.hidden = true;
     }
@@ -2148,8 +2163,9 @@
     if (MODE.mode === 'live') {
       SIM = MP.live;
       LIVE = true;
-      UIKEY = 'macpanel.live.ui.v1';
-      CKEY = 'macpanel.live.coupons.v1';
+      // ESPN sürümünün kuponları farklı maç numaraları taşıdığı için yeni anahtarlar
+      UIKEY = 'macpanel.live2.ui.v1';
+      CKEY = 'macpanel.live2.coupons.v1';
     }
     boot(data);
   }

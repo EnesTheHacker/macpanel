@@ -6,15 +6,15 @@ Canlı maç takip paneli: aynı anda bir ila altı maçı sahada izle, istatisti
 
 ## Neler var
 
-- **Gerçek maçlar:** Bugünün maçları ESPN'in herkese açık skor servisinden gelir: skor, dakika, şut, isabetli şut, korner, faul, kart, ofsayt, topla oynama, pas, goller, kartlar ve oyuncu değişiklikleri. Canlı maçlar yaklaşık 20 saniyede bir yenilenir.
-- **Saha görünümü:** Premier League, LaLiga, Serie A gibi liglerde top, olayın sahada gerçekten olduğu yerde gösterilir. Süper Lig'de ESPN konum vermediği için saha yaklaşık çizilir; skor ve sayılar gerçektir.
-- **Oranlar:** 1-X-2 ve ana alt/üst oranları, varsa, DraftKings'in ESPN'de yayınlanan oranlarıdır. ≈ işaretli oranlar (korner, kart, KG, ilk yarı...) bu oranlardan ve maçın gidişinden modelle hesaplanır; bir bahis sitesinin oranı değildir.
+- **Gerçek maçlar:** Bugünün maçları 365Scores'un herkese açık servisinden gelir: skor, saniyeli maç saati, topla oynama, gol beklentisi (xG), şut, isabetli şut, korner, faul, kart, ofsayt, atak, pas, taç, kale vuruşu, goller, kartlar ve oyuncu değişiklikleri. İzlenen maçlar 12-20 saniyede bir yenilenir.
+- **Saha görünümü:** Şutlar 365Scores'un şut haritasından gelir; top, şutun sahada atıldığı yerde gösterilir. Korner, faul, taç ve ofsayt istatistik değişimlerinden çıkarılır; bunların yeri yaklaşıktır.
+- **Oranlar:** İşaretsiz oranlar Bet365'in 365Scores'ta yayınlanan oranlarıdır: maç sonucu, çifte şans, gol alt/üst, karşılıklı gol, ilk yarı ve bazı maçlarda korner, kart ve isabetli şut alt/üst. ≈ işaretli oranlar bu oranlara uydurulan modelden hesaplanır; bir bahis sitesinin oranı değildir.
 - **Hedef takibi:** "Başakşehir isabetli şut 5.5 Üst" gibi hedefler ilerleme çubuğuyla takip edilir.
 - **Sanal kupon:** Seçimleri topla, istersen kendi bahis sitendeki oranı yaz, kaydet. Kuponlar sanaldır: para yatırılmaz, yalnızca tarayıcında saklanır.
 
 ## Ligler
 
-Süper Lig, Premier League, LaLiga, Serie A, Bundesliga, Ligue 1, Şampiyonlar Ligi, Avrupa Ligi, Konferans Ligi, Eredivisie, Liga Portugal, Championship, 2. Bundesliga, Belçika Pro Lig, İskoçya Premiership.
+Süper Lig, 1. Lig, Premier League, LaLiga, Serie A, Bundesliga, Ligue 1, Şampiyonlar Ligi, Avrupa Ligi, Konferans Ligi, Eredivisie, Liga Portugal, Championship, 2. Bundesliga, Belçika Pro Lig, İskoçya Premiership.
 
 ## Kullanım
 
@@ -25,6 +25,6 @@ Süper Lig, Premier League, LaLiga, Serie A, Bundesliga, Ligue 1, Şampiyonlar L
 
 ## Notlar
 
-- Veri TV yayınından 15-60 saniye geride olabilir; dakika ESPN güncelledikçe ilerler.
-- ESPN'e ulaşılamazsa site simülasyona geçer ve üstte bunu söyleyen bir uyarı çıkar; "Yeniden dene" tekrar bağlanır.
-- ESPN ve DraftKings ile bir bağlantısı yoktur. ESPN'in bu servisi resmî olarak belgelenmemiştir; ileride değişirse veri gelmeyebilir.
+- Veri TV yayınından 15-60 saniye geride olabilir.
+- 365Scores'a ulaşılamazsa site simülasyona geçer; üstteki uyarı nedenini de yazar (ör. HTTP 403). "Yeniden dene" tekrar bağlanır.
+- 365Scores ve Bet365 ile bir bağlantısı yoktur. 365Scores'un bu servisi resmî olarak belgelenmemiştir; ileride değişirse veri gelmeyebilir.
