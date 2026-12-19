@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Maç takip paneli</title>
+<meta name="claude:search" content="Canlı maç takip paneli: aynı anda bir ila altı maçı sahada izleyip şut, isabetli şut, korner, kart, topla oynama gibi istatistikleri görebilir, yandaki skor listesinde oranlara dokunarak sanal kupon hazırlayıp kaydedebilirsin. Koyu yeşil, gece maçı havasında; şut, korner gibi hedefleri ilerleme çubuğuyla takip eder. Kendi bilgisayarında açıldığında ESPN'den gerçek maçları ve DraftKings oranlarını çeker; claude.ai içinde simülasyon çalışır.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Barlow:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div id="app" data-view="panel">
+  <header class="top">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="8" fill="#2a7a3b"/><rect x="5" y="8" width="22" height="16" rx="1.5" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.4"/><line x1="16" y1="8" x2="16" y2="24" stroke="#fff" stroke-opacity=".85" stroke-width="1.4"/><circle cx="16" cy="16" r="3.2" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="1.4"/><circle cx="22.5" cy="13" r="2.3" fill="#4cc3ff"/></svg>
+      <span class="wm">Maç<b>Panel</b></span>
+    </div>
+    <span class="simtag" id="mode" title="Maçlar, skorlar, istatistikler ve oranlar gerçek değildir; saatle senkron çalışan bir maç simülasyonudur."><i class="dot"></i>Simülasyon</span>
+    <span class="clock" id="clock" aria-label="Saat"></span>
+    <span class="sp"></span>
+    <button class="hbtn" type="button" data-act="target"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/></svg><span>Hedef ekle</span></button>
+    <button class="ib" id="snd" type="button" data-act="sound" aria-pressed="false" aria-label="Gol sesini aç"></button>
+    <claude-comment></claude-comment>
+    <claude-share></claude-share>
+  </header>
+
+  <div class="banner" id="banner" role="status" hidden></div>
+
+  <nav class="tabs" id="tabs" aria-label="Görünüm">
+    <button type="button" data-act="view" data-v="panel">Panel</button>
+    <button type="button" data-act="view" data-v="scores">Skorlar</button>
+    <button type="button" data-act="view" data-v="stats">İstatistik</button>
+    <button type="button" data-act="view" data-v="slip">Kupon <span class="cnt" id="tabCnt"></span></button>
+  </nav>
+
+  <main class="grid">
+    <section class="col scol" id="colScores" aria-label="Skorlar ve oranlar">
+      <div class="colh">
+        <label class="srch"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></svg><input id="q" type="search" placeholder="Takım veya lig ara" autocomplete="off" aria-label="Takım veya lig ara"></label>
+        <div class="chips" id="chips" role="group" aria-label="Maç durumu">
+          <button class="chip" type="button" data-act="filter" data-v="all">Tümü <small id="nAll"></small></button>
+          <button class="chip" type="button" data-act="filter" data-v="live"><i class="dot"></i>Canlı <small id="nLive"></small></button>
+          <button class="chip" type="button" data-act="filter" data-v="pre">Yakında <small id="nPre"></small></button>
+          <button class="chip" type="button" data-act="filter" data-v="ft">Biten <small id="nFt"></small></button>
+        </div>
+        <div class="seg mk" id="mkts" role="group" aria-label="Listede gösterilen bahis">
+          <button type="button" data-act="market" data-v="1x2">1-X-2</button>
+          <button type="button" data-act="market" data-v="ou25">2.5 Alt/Üst</button>
+          <button type="button" data-act="market" data-v="btts">KG</button>
+          <button type="button" data-act="market" data-v="dc">Çifte şans</button>
+        </div>
+      </div>
+      <div id="list" class="list"></div>
+      <p class="foot" id="foot">Veriler simülasyondur: maçlar, skorlar ve oranlar saatle senkron üretilir, gerçek maçları yansıtmaz. Aynı anda açan herkes aynı skoru görür.</p>
+    </section>
+
+    <section class="col cp" id="colPanels" aria-label="Canlı panel">
+      <div class="colh row">
+        <h1>Canlı panel</h1>
+        <div class="seg lay" id="lay" role="group" aria-label="Panel sayısı">
+          <button type="button" data-act="layout" data-n="1" aria-label="1 panel"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="2" y="2" width="16" height="16" rx="2" fill="currentColor"/></svg></button>
+          <button type="button" data-act="layout" data-n="2" aria-label="2 panel"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="2" y="2" width="7" height="16" rx="1.5" fill="currentColor"/><rect x="11" y="2" width="7" height="16" rx="1.5" fill="currentColor"/></svg></button>
+          <button type="button" data-act="layout" data-n="4" aria-label="4 panel"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="2" y="2" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="11" y="2" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="2" y="11" width="7" height="7" rx="1.5" fill="currentColor"/><rect x="11" y="11" width="7" height="7" rx="1.5" fill="currentColor"/></svg></button>
+          <button type="button" data-act="layout" data-n="6" aria-label="6 panel"><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="1" y="3" width="5" height="6" rx="1" fill="currentColor"/><rect x="7.5" y="3" width="5" height="6" rx="1" fill="currentColor"/><rect x="14" y="3" width="5" height="6" rx="1" fill="currentColor"/><rect x="1" y="11" width="5" height="6" rx="1" fill="currentColor"/><rect x="7.5" y="11" width="5" height="6" rx="1" fill="currentColor"/><rect x="14" y="11" width="5" height="6" rx="1" fill="currentColor"/></svg></button>
+        </div>
+      </div>
+      <div id="panels" class="panels" data-n="4"></div>
+    </section>
+
+    <aside class="col sd" id="colSide" aria-label="İstatistik ve kupon">
+      <div class="stabs" id="stabs" role="group" aria-label="Yan panel">
+        <button type="button" data-act="side" data-v="stats">İstatistikler</button>
+        <button type="button" data-act="side" data-v="slip">Kupon <span class="cnt" id="nSlip"></span></button>
+        <button type="button" data-act="side" data-v="mine">Kuponlarım <span class="cnt alt" id="nMine"></span></button>
+      </div>
+      <div id="side" class="side"></div>
+    </aside>
+  </main>
+
+  <footer class="ticker">
+    <span class="tkl"><i class="dot"></i>Canlı skor</span>
+    <div class="tkw"><div class="tkt" id="tkt"><div id="tkA"></div><div id="tkB" aria-hidden="true"></div></div></div>
+  </footer>
+
+  <button id="slipbar" class="slipbar" type="button" data-act="view" data-v="slip" hidden><span id="sbN"></span><span id="sbO"></span><span class="go">Kupona git</span></button>
+</div>
+
+<div id="dw" class="dw" hidden>
+  <div class="dwb" data-act="dclose"></div>
+  <section class="dwp" role="dialog" aria-modal="true" aria-labelledby="dwTitle" tabindex="-1">
+    <header class="dwh">
+      <div class="dwr"><span id="dwLg" class="dwlg"></span><button class="ib" type="button" data-act="dclose" aria-label="Kapat"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <h2 id="dwTitle" class="dwt"></h2>
+    </header>
+    <div id="dwPitch" class="dwpitch"></div>
+    <div id="dwAct" class="dwact"></div>
+    <nav class="dtabs" id="dtabs" role="tablist" aria-label="Maç detayı">
+      <button type="button" role="tab" data-act="dtab" data-v="stats">İstatistik</button>
+      <button type="button" role="tab" data-act="dtab" data-v="odds">Oranlar</button>
+      <button type="button" role="tab" data-act="dtab" data-v="events">Olaylar</button>
+      <button type="button" role="tab" data-act="dtab" data-v="target">Hedef ekle</button>
+    </nav>
+    <div id="dwC" class="dwc"></div>
+  </section>
+</div>
+
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<div id="boot" class="boot" hidden><div class="spin" aria-hidden="true"></div><p>Bugünün maçları yükleniyor…</p><p class="note">Kaynak: ESPN</p></div>
+
+<script src="js/data.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/live.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
