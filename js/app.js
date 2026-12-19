@@ -41,7 +41,14 @@
     mute: ic('<path d="M4 9v6h4l5 4V5L8 9H4z"/><path d="M17 9l5 6M22 9l-5 6"/>'),
     grid: ic('<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>'),
     replay: ic('<path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v5h5"/>'),
-    ball: ic('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5l3.6 2.6-1.4 4.2H9.8L8.4 10.1z"/>')
+    ball: ic('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5l3.6 2.6-1.4 4.2H9.8L8.4 10.1z"/>'),
+    star: ic('<path d="M12 3.8l2.5 5.1 5.6.8-4 3.9.9 5.6-5-2.6-5 2.6.9-5.6-4-3.9 5.6-.8z"/>'),
+    bell: ic('<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>'),
+    bellOff: ic('<path d="M6 16V11a6 6 0 0 1 9.6-4.8M18 11v5l1.5 2H8"/><path d="M10 20.5a2 2 0 0 0 4 0M4 4l16 16"/>'),
+    sun: ic('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6"/>'),
+    moon: ic('<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>'),
+    red: '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><rect x="7" y="4" width="10" height="16" rx="2" fill="#e5213a"/></svg>',
+    whistle: ic('<circle cx="9" cy="14" r="5"/><path d="M12 10l9-4v4l-6 2"/>')
   };
 
   /* ---------- arma ve bayrak sprite'ı ---------- */
@@ -105,14 +112,17 @@
     const A = parseInt(a.slice(1), 16), B = parseInt(b.slice(1), 16);
     return Math.hypot((A >> 16) - (B >> 16), ((A >> 8) & 255) - ((B >> 8) & 255), (A & 255) - (B & 255));
   }
-  // koyu zeminde okunacak takım rengi
+  // zeminde okunacak takım rengi (açık temada çok açık, koyu temada çok koyu renkler elenir)
   function ui(m) {
-    if (m.ui) return m.ui;
-    const pick = (t) => (lum(t.c1) > 0.05 ? t.c1 : lum(t.c2) > 0.05 ? t.c2 : '#d6e0da');
+    const th = THEME.v;
+    if (m.ui && m.uiT === th) return m.ui;
+    const okC = th === 'dark' ? (c) => lum(c) > 0.05 : (c) => lum(c) < 0.62;
+    const pick = (t) => (okC(t.c1) ? t.c1 : okC(t.c2) ? t.c2 : th === 'dark' ? '#d9dde3' : '#4b5565');
     const a = pick(m.home);
     let b = pick(m.away);
-    if (cdist(a, b) < 110) b = b === m.away.c1 && lum(m.away.c2) > 0.05 && cdist(a, m.away.c2) > 110 ? m.away.c2 : lum(a) > 0.4 ? '#4cc3ff' : '#eef2ef';
+    if (cdist(a, b) < 110) b = b === m.away.c1 && okC(m.away.c2) && cdist(a, m.away.c2) > 110 ? m.away.c2 : th === 'dark' ? (lum(a) > 0.4 ? '#7f9cff' : '#eef0f4') : cdist(a, '#2563eb') > 110 ? '#2563eb' : '#e8590c';
     m.ui = [a, b];
+    m.uiT = th;
     return m.ui;
   }
 
@@ -171,7 +181,7 @@
   /* ---------- durum ---------- */
   const DEF = {
     view: 'panel', layout: 4, panels: [], hold: [], filter: 'all', market: '1x2', q: '', side: 'stats', per: 0,
-    slip: [], stake: 100, targets: [], extra: [], sound: false, seeded: false, exSlip: false, cfilter: 'all',
+    slip: [], stake: 100, targets: [], extra: [], sound: false, seeded: false, exSlip: false, cfilter: 'all', fav: [], ntf: false,
     tf: { stat: 'sot', side: 0, line: 0, pick: 'Üst' }
   };
   const S = JSON.parse(JSON.stringify(DEF));
@@ -184,6 +194,12 @@
   const ftAt = (m) => SIM.ftAt(m);
 
   let UIKEY = 'macpanel.ui.v1', CKEY = 'macpanel.coupons.v1';
+  // claude.ai önizlemesi: dış veri yok, tema sayfayı açanınkini izler
+  const HOSTED = !!window.claude || /(^|\.)(claude\.ai|claudeusercontent\.com|anthropic\.com)$/i.test(location.hostname);
+  const TKEY = 'macpanel.theme';
+  const THEME = { v: 'light', user: '' };
+  const DARKQ = mq('(prefers-color-scheme: dark)');
+  let BOOTED = false;
   const LS_OK = (() => {
     try {
       localStorage.setItem('__mp', '1');
@@ -217,6 +233,35 @@
       return false;
     }
   }
+  // tema: seçilmediyse cihazınki (claude.ai içinde sayfayı açanınki); ?tema=koyu ile de seçilir (OBS için)
+  function sysTheme() {
+    const h = doc.documentElement.getAttribute('data-theme');
+    if (h === 'dark' || h === 'light') return h;
+    return DARKQ.matches ? 'dark' : 'light';
+  }
+  function applyTheme(v) {
+    THEME.v = v === 'dark' ? 'dark' : 'light';
+    doc.documentElement.dataset.ui = THEME.v;
+    const mc = $('meta[name="theme-color"]');
+    if (mc) mc.setAttribute('content', THEME.v === 'dark' ? '#16191e' : '#2353e6');
+  }
+  (function () {
+    let v = HOSTED ? '' : lsGet(TKEY);
+    try {
+      const q = new URLSearchParams(location.search).get('tema');
+      if (q === 'koyu' || q === 'dark') v = 'dark';
+      else if (q === 'acik' || q === 'açık' || q === 'light') v = 'light';
+    } catch (e) {}
+    THEME.user = v === 'dark' || v === 'light' ? v : '';
+    applyTheme(THEME.user || sysTheme());
+    const follow = () => {
+      if (THEME.user || sysTheme() === THEME.v) return;
+      applyTheme(sysTheme());
+      if (BOOTED) renderAll();
+    };
+    if (DARKQ.addEventListener) DARKQ.addEventListener('change', follow);
+    if (window.MutationObserver) new MutationObserver(follow).observe(doc.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  })();
   let saveT = 0;
   function saveSoon() {
     clearTimeout(saveT);
@@ -227,7 +272,7 @@
     if ([1, 2, 4, 6].indexOf(o.layout) >= 0) S.layout = o.layout;
     if (Array.isArray(o.panels)) S.panels = o.panels.slice(0, 6).map((x) => (typeof x === 'string' && SIM.getMatch(x) ? x : null));
     if (Array.isArray(o.hold)) S.hold = o.hold.slice(0, 6).map(Boolean);
-    if (['all', 'live', 'pre', 'ft'].indexOf(o.filter) >= 0) S.filter = o.filter;
+    if (['all', 'live', 'pre', 'ft', 'fav'].indexOf(o.filter) >= 0) S.filter = o.filter;
     if (['1x2', 'ou25', 'btts', 'dc'].indexOf(o.market) >= 0) S.market = o.market;
     if (typeof o.q === 'string') S.q = o.q.slice(0, 60);
     if (['stats', 'slip', 'mine'].indexOf(o.side) >= 0) S.side = o.side;
@@ -239,7 +284,10 @@
       return r;
     });
     if (Number.isFinite(o.stake)) S.stake = clamp(o.stake, 0, 1e6);
-    if (Array.isArray(o.targets)) S.targets = o.targets.filter((x) => x && SIM.parseKey(x.k)).slice(0, 40).map((x) => ({ k: String(x.k), ex: x.ex ? 1 : 0 }));
+    // eski sürümün kendiliğinden eklediği "örnek" hedefler artık yüklenmez
+    if (Array.isArray(o.targets)) S.targets = o.targets.filter((x) => x && !x.ex && SIM.parseKey(x.k)).slice(0, 40).map((x) => ({ k: String(x.k), ex: 0 }));
+    if (Array.isArray(o.fav)) S.fav = o.fav.filter((x) => typeof x === 'string' && SIM.isValidId(x)).slice(0, 40);
+    if (typeof o.ntf === 'boolean') S.ntf = o.ntf;
     if (Array.isArray(o.extra)) S.extra = o.extra.filter((x) => typeof x === 'string' && SIM.getMatch(x)).slice(0, 12);
     if (typeof o.sound === 'boolean') S.sound = o.sound;
     if (typeof o.seeded === 'boolean') S.seeded = o.seeded;
@@ -532,8 +580,7 @@
   // gerçek veride listedeki alt/üst, bahis şirketinin o maç için açtığı ana çizgidir
   function mainLine(m, st) {
     if (!LIVE) return 2.5;
-    const o = isLive(st) ? m.mk : st.ph === 'pre' ? m.pre : null;
-    return (o && o.line) || suggestLine(m, st, 'goals', 2);
+    return (SIM.mainLine && SIM.mainLine(m, st)) || suggestLine(m, st, 'goals', 2);
   }
   function listOdds(m, st) {
     const mk = S.market;
@@ -541,10 +588,20 @@
     return MKT[mk].map(([p, lab]) => oddBtn(m, st, mk === 'ou25' ? { mk: 'ou', stat: 'goals', side: 2, per: 0, line: ln, pick: p } : { mk, pick: p }, LIVE && mk === 'ou25' ? lab + ' ' + ln : lab)).join('');
   }
 
+  /* ---------- favoriler ---------- */
+  const isFav = (id) => S.fav.indexOf(id) >= 0;
+  function favBtn(m, cls) {
+    const on = isFav(m.id);
+    return '<button class="fav' + (cls ? ' ' + cls : '') + '" type="button" data-act="fav" data-id="' + m.id + '" aria-pressed="' + on + '" aria-label="' + esc(m.home.name + ' - ' + m.away.name) + (on ? ', favorilerden çıkar' : ', favorilere ekle') + '" title="' + (on ? 'Favorilerden çıkar' : 'Favorilere ekle: gol ve maç sonu bildirimi') + '">' + I.star + '</button>';
+  }
+  function favMatches() {
+    return S.fav.map((id) => SIM.getMatch(id)).filter(Boolean);
+  }
+
   /* ---------- skor listesi ---------- */
   function filterOk(st) {
     const f = S.filter;
-    if (f === 'all') return true;
+    if (f === 'all' || f === 'fav') return true;
     if (f === 'live') return isLive(st);
     if (f === 'pre') return st.ph === 'pre';
     return st.ph === 'FT';
@@ -559,7 +616,7 @@
     const pc = phCls(st);
     const hot = isLive(st) && st.x - lastGoalW(st) < 60;
     const sc = st.ph === 'pre' ? '' : '<b>' + st.sc[0] + '</b><b>' + st.sc[1] + '</b>';
-    return '<div class="row ' + pc + (hot ? ' hot' : '') + '" data-k="' + m.id + '">' +
+    return '<div class="row ' + pc + (hot ? ' hot' : '') + (isFav(m.id) ? ' isfav' : '') + '" data-k="' + m.id + '">' + favBtn(m) +
       '<button class="rm" type="button" data-act="open" data-id="' + m.id + '" aria-label="' + esc(m.home.name + ' - ' + m.away.name) + ' detay">' +
       '<span class="st">' + (st.live && st.ph === 'pre' && dayLbl(m.ko) ? esc(hhmm(m.ko)) + '<small>' + esc(dayLbl(m.ko)) + '</small>' : esc(minTxt(m, st))) + '</span>' +
       '<span class="tms"><span class="tn">' + badge(m.home) + '<span class="nm">' + esc(m.home.name) + '</span>' + reds(st.red[0]) + '</span>' +
@@ -570,29 +627,48 @@
   function renderScores() {
     const n = { all: 0, live: 0, pre: 0, ft: 0 };
     const groups = [];
-    for (const L of SIM.LEAGUES) {
-      const ms = MS.filter((m) => m.L === L && searchOk(m));
-      ms.forEach((m) => {
-        const st = ST(m);
-        n.all++;
-        if (isLive(st)) n.live++;
-        else if (st.ph === 'pre') n.pre++;
-        else n.ft++;
-      });
-      const vis = ms.filter((m) => filterOk(ST(m))).sort(order);
-      if (vis.length) groups.push([L, vis, ms.filter((m) => isLive(ST(m))).length]);
-    }
+    // favori maçlar en üstte kendi grubunda; lig gruplarında tekrar edilmez
+    const fv = favMatches().filter((m) => searchOk(m));
+    const fset = new Set(fv.map((m) => m.id));
+    const favVis = fv.filter((m) => S.filter === 'fav' || filterOk(ST(m))).sort(order);
+    if (S.filter !== 'fav')
+      for (const L of SIM.LEAGUES) {
+        const ms = MS.filter((m) => m.L === L && searchOk(m));
+        ms.forEach((m) => {
+          const st = ST(m);
+          n.all++;
+          if (isLive(st)) n.live++;
+          else if (st.ph === 'pre') n.pre++;
+          else n.ft++;
+        });
+        const vis = ms.filter((m) => !fset.has(m.id) && filterOk(ST(m))).sort(order);
+        if (vis.length) groups.push([L, vis, ms.filter((m) => isLive(ST(m))).length]);
+      }
+    else MS.forEach((m) => {
+      if (!searchOk(m)) return;
+      const st = ST(m);
+      n.all++;
+      if (isLive(st)) n.live++;
+      else if (st.ph === 'pre') n.pre++;
+      else n.ft++;
+    });
     setText($('#nAll'), String(n.all));
     setText($('#nLive'), String(n.live));
     setText($('#nPre'), String(n.pre));
     setText($('#nFt'), String(n.ft));
+    setText($('#nFav'), S.fav.length ? String(S.fav.length) : '');
     $$('#chips [data-v]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === S.filter)));
     $$('#mkts [data-v]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === S.market)));
-    const html = groups.map(([L, ms, lv]) =>
+    const favHTML = favVis.length ? '<section class="lg fv" data-k="lg-fav"><h3 class="lgh">' + I.star + '<span>Favorilerim</span>' + (S.ntf ? '<small class="bl" title="Bildirimler açık">' + I.bell + '</small>' : '') + '</h3>' +
+      favVis.map((m) => rowHTML(m).replace('<span class="tms">', '<span class="tms"><span class="lgn">' + flag(m.L.flag) + esc(m.L.name) + '</span>')).join('') + '</section>' : '';
+    const html = favHTML + groups.map(([L, ms, lv]) =>
       '<section class="lg" data-k="lg-' + L.id + '"><h3 class="lgh">' + flag(L.flag) + '<span>' + esc(L.name) + '</span>' + (lv ? '<small>' + lv + ' canlı</small>' : '') + '</h3>' + ms.map(rowHTML).join('') + '</section>'
     ).join('');
     const q = S.q.trim();
-    morph($('#list'), html || '<p class="empty" data-k="empty">' + (q ? '“' + esc(q) + '” için maç bulunamadı.' : 'Bu filtrede şu an maç yok.') + '</p>');
+    const none = S.filter === 'fav'
+      ? '<div class="empty big" data-k="empty">' + I.star + '<p>Henüz favori maç yok.</p><p class="note">Bir maçın yanındaki yıldıza dokun; gol, kırmızı kart, devre arası ve maç sonunda bildirim gelsin.</p></div>'
+      : '<p class="empty" data-k="empty">' + (q ? '“' + esc(q) + '” için maç bulunamadı.' : 'Bu filtrede şu an maç yok.') + '</p>';
+    morph($('#list'), html || none);
   }
 
   /* ---------- paneller ---------- */
@@ -646,7 +722,7 @@
       '<header class="ph"><button class="pt" type="button" data-act="open" data-id="' + m.id + '" aria-label="' + esc(m.home.name + ' ' + scoreTxt(st) + ' ' + m.away.name) + ', maç detayı">' + tm(m.home, 0) +
       '<span class="sc' + (hot ? ' hot' : '') + '">' + (st.ph === 'pre' ? '<i>v</i>' : st.sc[0] + '<i>-</i>' + st.sc[1]) + '</span>' + tm(m.away, 1) + '</button></header>' +
       '<div class="pw"><div class="pitch" data-keep data-pid="' + m.id + '" data-k="pp' + m.id + '"></div>' +
-      '<div class="pa">' +
+      '<div class="pa">' + favBtn(m, 'ib') +
       '<button class="ib" type="button" data-act="swap" data-i="' + i + '" aria-label="Maçı değiştir" aria-expanded="' + (UI.pick === i) + '">' + I.swap + '</button>' +
       (S.layout > 1 ? '<button class="ib" type="button" data-act="focus" data-i="' + i + '" aria-label="Paneli büyüt">' + I.expand + '</button>' : '') +
       '<button class="ib" type="button" data-act="pclose" data-i="' + i + '" aria-label="Paneli boşalt">' + I.close + '</button></div></div>' +
@@ -1095,6 +1171,7 @@
       if (id && ids.indexOf(id) < 0 && relevant(id)) ids.push(id);
     };
     S.panels.slice(0, S.layout).forEach(add);
+    S.fav.forEach(add);
     S.extra.forEach(add);
     S.targets.forEach((t) => add(t.k.split('|')[0]));
     S.slip.forEach((x) => add(x.k.split('|')[0]));
@@ -1142,7 +1219,7 @@
     const rows = [];
     S.targets.forEach((t) => {
       const s = SIM.parseKey(t.k);
-      if (s && s.mid === m.id) rows.push(trackRow(m, st, s, { key: 't-' + t.k, del: t.k, tag: t.ex ? 'örnek' : '' }));
+      if (s && s.mid === m.id) rows.push(trackRow(m, st, s, { key: 't-' + t.k, del: t.k, tag: '' }));
     });
     CS.list.forEach((cp) => cp.sels.forEach((s) => {
       if (s.mid === m.id) rows.push(trackRow(m, st, s, { key: 'c-' + cp.id + s.k, tag: 'Kupon #' + (nos.get(cp.id) || '') }));
@@ -1169,7 +1246,7 @@
         const st = ST(m);
         return '<button type="button" data-act="xpick" data-id="' + m.id + '" data-k="x' + m.id + '"><span class="st ' + phCls(st) + '">' + esc(minTxt(m, st)) + '</span><span class="pn">' + esc(m.home.name) + ' <b>' + esc(scoreTxt(st)) + '</b> ' + esc(m.away.name) + '</span></button>';
       }).join('') : '<p>Eklenebilecek maç yok.</p>') + '</div>' : '') +
-      (S.targets.some((t) => t.ex) ? '<p class="note" data-k="exnote">“örnek” işaretli hedefler deneme için eklendi; × ile kaldırabilirsin.</p>' : '') +
+
       (ids.length ? ids.map((id) => cardHTML(SIM.getMatch(id), nos)).join('') : '<p class="empty" data-k="se">Takip edilen maç yok. Panele bir maç ekle ya da “Maç ekle” ile listeden seç.</p>');
   }
   function slipItems() {
@@ -1210,7 +1287,7 @@
       '<label class="lbl" for="stake">Kupon bedeli</label><div class="stake"><input id="stake" type="text" inputmode="decimal" autocomplete="off" value="' + esc(String(stake)) + '" aria-label="Kupon bedeli, lira"><span>₺</span></div>' +
       '<div class="qs">' + [50, 100, 250, 500].map((v) => '<button type="button" data-act="stake" data-v="' + v + '" aria-pressed="' + (stake === v) + '">' + v + ' ₺</button>').join('') + '</div>' +
       '<div class="kv big"><span>Olası kazanç</span><b>' + esc(fmtTL(win)) + '</b></div>' +
-      (bad ? '<p class="warn">' + bad + ' seçim şu an oynanamıyor (askıda ya da kapandı). Kaldırınca kaydedebilirsin.</p>' : '') +
+      (bad ? '<div class="warnbox" data-k="badw"><p class="warn">' + bad + ' seçim şu an oynanamıyor (askıda ya da kapandı). Kaldırınca kaydedebilirsin.</p><button class="btn sm" type="button" data-act="slip-prune">' + I.trash + 'Oynanamayanları kaldır</button></div>' : '') +
       '<div class="acts"><button class="btn" type="button" data-act="slip-clear">Temizle</button><button class="btn pri" type="button" data-act="save"' + (bad || !(stake > 0) ? ' disabled' : '') + '>Kuponu kaydet</button></div>' +
       '<p class="note">' + (LIVE ? 'Sanal kupon: para yatırılmaz. İşaretsiz oranlar Bet365\'in (365Scores üzerinden) gerçek oranlarıdır; ≈ işaretliler bu oranlardan modelle hesaplanır. Kendi sitendeki oranı yazmak için orana dokun.' : 'Sanal kupon: para yatırılmaz, oranlar simülasyondan hesaplanır.') + '</p></div>';
   }
@@ -1519,12 +1596,18 @@
       penmiss: (k) => (k.saved ? 'Penaltı kurtarıldı' : 'Penaltı kaçtı'), sub: () => 'Oyuncu değişikliği',
       ht: (k) => 'Devre arası · ' + k.sc[0] + '-' + k.sc[1], ft: (k) => 'Maç sonu · ' + k.sc[0] + '-' + k.sc[1]
     };
-    const key = keys.length ? '<ol class="tl">' + keys.map((k, i) => '<li class="' + (k.s === 0 ? 'h' : k.s === 1 ? 'a' : 'n') + ' t-' + k.t + '" data-k="k' + (keys.length - i) + '"><span class="mn">' + esc(evMin(k)) + '</span><span class="ki"></span><span>' + esc(kt[k.t] ? kt[k.t](k) : k.t) + (k.s >= 0 ? ' <em>' + esc(m.t[k.s].name) + '</em>' : '') + '</span></li>').join('') + '</ol>' : '<p class="empty">Henüz önemli olay yok.</p>';
+    // oyuncu adları gerçek veride gelir (değişiklikte: giren ve çıkan)
+    const who = (k) => {
+      if (!k.pl && !k.as) return '';
+      if (k.t === 'sub') return '<small class="pl">' + (k.pl ? '<i class="in" aria-label="Giren">▲</i>' + esc(k.pl) : '') + (k.as ? ' <i class="out" aria-label="Çıkan">▼</i>' + esc(k.as) : '') + '</small>';
+      return '<small class="pl">' + esc(k.pl || '') + (k.t === 'goal' && k.as ? ' <span>· asist ' + esc(k.as) + '</span>' : '') + '</small>';
+    };
+    const key = keys.length ? '<ol class="tl">' + keys.map((k, i) => '<li class="' + (k.s === 0 ? 'h' : k.s === 1 ? 'a' : 'n') + ' t-' + k.t + '" data-k="k' + (keys.length - i) + '"><span class="mn">' + esc(evMin(k)) + '</span><span class="ki"></span><span class="kt">' + esc(kt[k.t] ? kt[k.t](k) : k.t) + (k.s >= 0 ? ' <em>' + esc(m.t[k.s].name) + '</em>' : '') + who(k) + '</span></li>').join('') + '</ol>' : '<p class="empty">Henüz önemli olay yok.</p>';
     const feed = [];
     for (let i = st.i - 1; i >= 0 && feed.length < 14; i--) {
       const e = m.ev[i];
       if (e.t === 'safe' || e.t === 'sub') continue;
-      feed.push('<li data-k="f' + i + '"><span class="mn">' + esc(evMin(e)) + '</span><span>' + (e.s >= 0 ? '<b>' + esc(m.t[e.s].code) + '</b> ' : '') + esc(evLabel(e)) + (e.xg ? ' <em>xG ' + e.xg.toFixed(2) + '</em>' : '') + '</span></li>');
+      feed.push('<li data-k="f' + i + '"><span class="mn">' + esc(evMin(e)) + '</span><span>' + (e.s >= 0 ? '<b>' + esc(m.t[e.s].code) + '</b> ' : '') + esc(evLabel(e)) + (e.pl ? ' · ' + esc(e.pl) : '') + (e.xg ? ' <em>xG ' + e.xg.toFixed(2) + '</em>' : '') + '</span></li>');
     }
     const ln = LIVE ? '<p class="note">' + (m.pbp ? 'Şutlar 365Scores\'un şut haritasından gelir, sahadaki yerleri gerçektir. Korner, faul, taç ve ofsayt istatistik değişimlerinden çıkarılır, yerleri yaklaşıktır.' : 'Bu maç için şut haritası yok; akış istatistik değişimlerinden çıkarılır, sahadaki konumlar yaklaşıktır.') + '</p>' : '';
     return '<h4>Önemli anlar</h4>' + key + '<h4>Canlı akış</h4>' + ln + (feed.length ? '<ol class="feed">' + feed.join('') + '</ol>' : '<p class="empty">Maç başlayınca olaylar burada akacak.</p>');
@@ -1587,6 +1670,7 @@
     const inPanel = S.panels.slice(0, S.layout).indexOf(m.id) >= 0;
     const inStats = trackedIds().indexOf(m.id) >= 0;
     morph($('#dwLg'), flag(m.L.flag) + '<span>' + esc(m.L.name) + ' · ' + esc(LIVE ? koTxt(m) : hhmm(m.ko)) + '</span>');
+    morph($('#dwFav'), favBtn(m, 'ib'));
     morph($('#dwTitle'), '<span class="dtm">' + badge(m.home) + '<span>' + esc(m.home.name) + '</span>' + reds(st.red[0]) + '</span><span class="dsc">' + (st.ph === 'pre' ? 'v' : st.sc[0] + ' - ' + st.sc[1]) + '<span class="clk ' + phCls(st) + '">' + esc(clkTxt(m, st)) + '</span></span><span class="dtm a">' + reds(st.red[1]) + '<span>' + esc(m.away.name) + '</span>' + badge(m.away) + '</span>');
     morph($('#dwPitch'), '<div class="pitch big" data-keep data-pid="' + m.id + '" data-k="dp' + m.id + '"></div>');
     morph($('#dwAct'), '<button class="btn sm" type="button" data-act="pin" data-id="' + m.id + '"' + (inPanel ? ' disabled' : '') + '>' + I.grid + (inPanel ? 'Panelde' : 'Panele ekle') + '</button>' +
@@ -1647,6 +1731,25 @@
     snd.setAttribute('aria-pressed', String(S.sound));
     snd.innerHTML = S.sound ? I.snd : I.mute;
     snd.setAttribute('aria-label', S.sound ? 'Gol sesini kapat' : 'Gol sesini aç');
+    const nb = $('#ntf');
+    if (nb) nb.hidden = inHost();
+    if (nb && !nb.hidden) {
+      const on = ntfOn();
+      if (nb.dataset.on !== String(on)) {
+        nb.dataset.on = String(on);
+        nb.innerHTML = on ? I.bell : I.bellOff;
+      }
+      nb.setAttribute('aria-pressed', String(on));
+      nb.title = on ? 'Favori maç bildirimleri açık' : 'Favori maç bildirimlerini aç';
+    }
+    const tb = $('#thm');
+    if (tb) tb.hidden = HOSTED;
+    if (tb && tb.dataset.v !== THEME.v) {
+      tb.dataset.v = THEME.v;
+      tb.innerHTML = THEME.v === 'dark' ? I.sun : I.moon;
+      tb.setAttribute('aria-pressed', String(THEME.v === 'dark'));
+      tb.title = THEME.v === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç';
+    }
     $$('#tabs [data-v]').forEach((b) => {
       const v = b.dataset.v;
       const cur = S.view === 'side' ? (S.side === 'stats' ? 'stats' : 'slip') : S.view;
@@ -1718,6 +1821,216 @@
       AC = null;
     }
   }
+  /* ---------- favori maç bildirimleri ---------- */
+  // site açıkken (arka plandaki bir sekmede de) favori maçlarda gol, kırmızı kart, devre arası ve maç sonunu haber verir
+  const NT = { ok: typeof window.Notification === 'function', sw: null, swp: null, unseen: 0, base: doc.title, lock: false, unlock: null };
+  const inHost = () => HOSTED || MODE.why === 'host';
+  const ntfPerm = () => (NT.ok ? Notification.permission : 'denied');
+  const ntfOn = () => S.ntf && NT.ok && ntfPerm() === 'granted' && !inHost();
+  const canAsk = () => NT.ok && ntfPerm() !== 'denied' && !inHost();
+  function swOk() {
+    return 'serviceWorker' in navigator && /^https?:$/.test(location.protocol) && !inHost() && window.isSecureContext !== false;
+  }
+  function regSW() {
+    if (NT.swp) return NT.swp;
+    if (!swOk()) return Promise.resolve(null);
+    NT.swp = navigator.serviceWorker.register('sw.js').then(() => navigator.serviceWorker.ready).then((r) => (NT.sw = r)).catch(() => null);
+    return NT.swp;
+  }
+  function openFromNtf(id) {
+    try {
+      window.focus();
+    } catch (e) {}
+    if (SIM.getMatch(id)) openDrawer(id, 'events');
+    else UI.deep = { id, until: Date.now() + 30000 };
+  }
+  function sysNotify(m, kind, title, body, T) {
+    if (!ntfOn()) return;
+    // sayfa önündeyse ekrandaki bildirim yeter
+    if (!doc.hidden && (!doc.hasFocus || doc.hasFocus())) return;
+    const t = m.t[T === 1 ? 1 : 0];
+    const opt = { body, tag: 'mp:' + m.id + ':' + kind, data: { id: m.id }, lang: 'tr' };
+    if (LIVE && t.logo && !BADF.has(t.logo)) opt.icon = t.logo;
+    const plain = () => {
+      try {
+        const n = new Notification(title, opt);
+        n.onclick = () => {
+          n.close();
+          openFromNtf(m.id);
+        };
+      } catch (e) {}
+    };
+    if (NT.sw && NT.sw.showNotification) NT.sw.showNotification(title, opt).catch(plain);
+    else plain();
+  }
+  function notify(m, kind, title, body, o) {
+    o = o || {};
+    toast(title + ' · ' + body, { kind: o.tk || 'fv', icon: o.icon || I.star, ms: 9000, act: 'Maça git', fn: () => openDrawer(m.id, 'events') });
+    if (o.beep) beep(o.beep);
+    sysNotify(m, kind, title, body, o.T);
+    if (doc.hidden) {
+      NT.unseen++;
+      doc.title = '(' + NT.unseen + ') ' + NT.base;
+    }
+  }
+  function phRank(m, st) {
+    if (st.ph === 'pre') return 0;
+    if (st.ph === '1H') return 1;
+    if (st.ph === 'HT') return LIVE && m.status && m.status.pen ? 6 : st.et ? 4 : 2;
+    if (st.ph === '2H') return st.et ? 5 : 3;
+    return 9;
+  }
+  const FV = new Map();
+  function favSnap(m) {
+    const st = ST(m);
+    return { rk: phRank(m, st), hi: st.sc.slice(), red: st.red.slice(), low: [0, 0] };
+  }
+  function seedFav(id) {
+    const m = SIM.getMatch(id);
+    if (m) FV.set(id, favSnap(m));
+    else FV.delete(id);
+  }
+  function detectFav() {
+    for (const id of S.fav) {
+      const m = SIM.getMatch(id);
+      if (!m) continue;
+      const p = FV.get(id);
+      // ilk görüşte yalnız durumu kaydet: sayfa açılınca eski olaylar için bildirim gelmez
+      if (!p) {
+        FV.set(id, favSnap(m));
+        continue;
+      }
+      const st = ST(m);
+      const rk = phRank(m, st);
+      const sc = st.sc;
+      const scl = m.home.name + ' ' + sc[0] + '-' + sc[1] + ' ' + m.away.name;
+      const nm = m.home.name + ' - ' + m.away.name;
+      const out = [];
+      if (rk > p.rk && p.rk === 0 && rk < 9) out.push(['ko', 'Maç başladı', nm, { icon: I.whistle }]);
+      for (let T = 0; T < 2; T++) {
+        if (sc[T] > p.hi[T]) {
+          const gs = st.keys.filter((k) => k.t === 'goal' && k.s === T);
+          const ok = gs.length === sc[T];
+          for (let n = p.hi[T] + 1; n <= sc[T]; n++) {
+            const k = ok ? gs[n - 1] : null;
+            const who = k && k.pl ? k.pl + (k.pen ? ' (pen.)' : k.og ? ' (kendi kalesine)' : '') + ' ' : '';
+            out.push(['g' + T + '-' + n, 'GOL! ' + m.t[T].name, who + (k ? evMin(k) : minTxt(m, st)) + ' · ' + scl, { icon: I.ball, tk: 'goal', beep: 'goal', T, goal: 1 }]);
+          }
+          p.hi[T] = sc[T];
+          p.low[T] = 0;
+        } else if (sc[T] < p.hi[T]) {
+          // skor düşüşü bir süre kalıcıysa (VAR) bildir; kaynaktaki anlık geri dönüşler bildirim üretmez
+          if (!p.low[T]) p.low[T] = NOW;
+          else if (NOW - p.low[T] > 25000) {
+            out.push(['x' + T + '-' + p.hi[T], 'Gol iptal edildi', m.t[T].name + ' golü geçersiz sayıldı · ' + scl, { icon: I.x, tk: 'lost', T }]);
+            p.hi[T] = sc[T];
+            p.low[T] = 0;
+          }
+        } else p.low[T] = 0;
+        if (st.red[T] > p.red[T]) {
+          const rc = st.keys.filter((k) => k.t === 'rc' && k.s === T).pop();
+          out.push(['r' + T + '-' + st.red[T], 'Kırmızı kart: ' + m.t[T].name, (rc && rc.pl ? rc.pl + ' ' : '') + (rc ? evMin(rc) : minTxt(m, st)) + ' · ' + scl, { icon: I.red, tk: 'rc', T }]);
+          p.red[T] = st.red[T];
+        }
+      }
+      if (rk > p.rk) {
+        if (rk === 2) out.push(['ht', 'Devre arası', scl, { icon: I.whistle }]);
+        else if (rk === 3 && p.rk === 2) out.push(['2h', 'İkinci yarı başladı', scl, { icon: I.whistle }]);
+        else if (rk === 4) out.push(['et', 'Maç uzatmaya gidiyor', scl, { icon: I.whistle }]);
+        else if (rk === 5 && p.rk === 4) out.push(['et1', 'Uzatmalar başladı', scl, { icon: I.whistle }]);
+        else if (rk === 6) out.push(['pen', 'Penaltı atışları', scl, { icon: I.whistle }]);
+        else if (rk === 9 && st.void) out.push(['void', /Ert/.test(st.disp || '') ? 'Maç ertelendi' : 'Maç iptal edildi', nm, { icon: I.x }]);
+        else if (rk === 9) out.push(['ft', 'Maç bitti', scl + (st.disp === 'UZ' ? ' (uzatmalarda)' : ''), { icon: I.whistle, beep: 'ok' }]);
+        p.rk = rk;
+      }
+      if (out.some((x) => x[3].goal)) FLASH.set(id, NOW + 4500);
+      out.slice(-4).forEach((x) => notify(m, x[0], x[1], x[2], x[3]));
+    }
+  }
+  function toggleFav(id) {
+    const i = S.fav.indexOf(id);
+    if (i >= 0) {
+      S.fav.splice(i, 1);
+      FV.delete(id);
+      syncLock();
+      toast('Favorilerden çıkarıldı', { icon: I.star, act: 'Geri al', fn: () => {
+        if (!isFav(id)) S.fav.push(id);
+        seedFav(id);
+        saveSoon();
+        renderAll();
+      } });
+      return;
+    }
+    const m = SIM.getMatch(id);
+    if (!m) return;
+    if (S.fav.length >= 40) {
+      toast('En fazla 40 favori maç eklenebilir; önce birini çıkar.');
+      return;
+    }
+    S.fav.push(id);
+    seedFav(id);
+    syncLock();
+    const nm = m.home.name + ' - ' + m.away.name;
+    if (ntfOn()) toast(nm + ' favorilerde: gol, kırmızı kart, devre arası ve maç sonunda bildirim gelecek.', { icon: I.star, kind: 'fv' });
+    else if (canAsk()) toast(nm + ' favorilerde. Sekme arka plandayken de haber almak için bildirimleri aç.', { icon: I.star, kind: 'fv', act: 'Bildirimleri aç', fn: enableNtf, ms: 10000 });
+    else toast(nm + ' favorilerde: gol, kırmızı kart ve maç sonu burada bildirilecek.', { icon: I.star, kind: 'fv' });
+  }
+  function enableNtf() {
+    if (inHost()) {
+      toast('claude.ai önizlemesinde sistem bildirimi açılamıyor; favori maç haberleri sayfada görünür. Siteyi kendi adresinden açınca bildirim de gelir.', { icon: I.bellOff, ms: 9000 });
+      return;
+    }
+    if (!NT.ok) {
+      const ios = /iP(hone|ad|od)/.test(navigator.userAgent || '');
+      toast(ios ? 'iPhone\'da tarayıcı sekmesi sistem bildirimi gösteremiyor; favori maç haberleri site açıkken ekranda görünür.' : 'Bu tarayıcı sistem bildirimlerini desteklemiyor; favori maç haberleri sayfada görünür.', { icon: I.bellOff, ms: 9000 });
+      return;
+    }
+    const done = (p) => {
+      if (p === 'granted') {
+        S.ntf = true;
+        regSW();
+        syncLock();
+        toast('Bildirimler açık. Favori maçlarında gol, kırmızı kart, devre arası ve maç sonunda haber gelir; site bir sekmede açık kalmalı.', { icon: I.bell, kind: 'fv', ms: 9000 });
+        if (!S.fav.length) toast('Bildirim almak istediğin maçların yanındaki yıldıza dokun.', { icon: I.star });
+      } else {
+        S.ntf = false;
+        toast(p === 'denied' ? 'Bildirim izni kapalı. Adres çubuğundaki site ayarlarından izin verip zile tekrar dokunabilirsin.' : 'Bildirim izni verilmedi; istersen zile tekrar dokun.', { icon: I.bellOff, ms: 9000 });
+      }
+      saveSoon();
+      renderAll();
+    };
+    const p0 = Notification.permission;
+    if (p0 !== 'default') return done(p0);
+    let fired = false;
+    const once = (p) => {
+      if (fired) return;
+      fired = true;
+      done(p);
+    };
+    try {
+      const r = Notification.requestPermission(once);
+      if (r && typeof r.then === 'function') r.then(once, () => once(Notification.permission));
+    } catch (e) {
+      once(Notification.permission);
+    }
+  }
+  // bildirim açıkken sekmenin tarayıcı tarafından dondurulmasını zorlaştırır
+  function syncLock() {
+    const want = ntfOn() && S.fav.length > 0;
+    if (want && !NT.lock && navigator.locks && navigator.locks.request) {
+      NT.lock = true;
+      try {
+        navigator.locks.request('macpanel-ntf-' + Math.random().toString(36).slice(2), () => new Promise((res) => (NT.unlock = res))).catch(() => (NT.lock = false));
+      } catch (e) {
+        NT.lock = false;
+      }
+    } else if (!want && NT.lock && NT.unlock) {
+      NT.unlock();
+      NT.unlock = null;
+      NT.lock = false;
+    }
+  }
+
   const SEEN = { g: new Map(), s: new Map(), c: new Map() };
   function detect() {
     const tracked = new Set(trackedIds());
@@ -1733,6 +2046,7 @@
       const T = st.sc[0] > prev[0] ? 0 : 1;
       const g = st.keys.filter((k) => k.t === 'goal').pop();
       const gm = g && g.sc && g.sc[0] === st.sc[0] && g.sc[1] === st.sc[1] ? evMin(g) : minTxt(m, st);
+      if (isFav(id)) return;
       FLASH.set(id, NOW + 4500);
       toast('GOL! ' + m.t[T].name + ' · ' + m.home.code + ' ' + st.sc[0] + '-' + st.sc[1] + ' ' + m.away.code + ' (' + gm + ')', { kind: 'goal', icon: I.ball });
       beep('goal');
@@ -1775,10 +2089,15 @@
       if (!m) return !SIM.isValidId(id);
       return ST(m).ph === 'FT' && NOW - ftAt(m) > 3 * 3600e3;
     };
-    const t0 = S.targets.length, e0 = S.extra.length;
+    const t0 = S.targets.length, e0 = S.extra.length, f0 = S.fav.length;
     S.targets = S.targets.filter((t) => !old(t.k.split('|')[0]));
     S.extra = S.extra.filter((id) => !old(id));
-    if (S.targets.length !== t0 || S.extra.length !== e0) saveSoon();
+    S.fav = S.fav.filter((id) => {
+      const m = SIM.getMatch(id);
+      if (!m) return SIM.isValidId(id);
+      return !(ST(m).ph === 'FT' && NOW - ftAt(m) > 12 * 3600e3);
+    });
+    if (S.targets.length !== t0 || S.extra.length !== e0 || S.fav.length !== f0) saveSoon();
   }
 
   /* ---------- ilk açılış örnekleri ---------- */
@@ -1802,16 +2121,7 @@
     }
     if (!LIVE && pool[2]) add(pool[2], { mk: 'btts', pick: 'Var' });
     S.exSlip = S.slip.length > 0;
-    const pm = S.panels.slice(0, S.layout).filter(Boolean).map((id) => SIM.getMatch(id)).filter((m) => m && (ST(m).ph === '1H' || ST(m).ph === '2H') && (!LIVE || ST(m).min < 80));
-    if (pm[0]) {
-      const m = pm[0], st = ST(m);
-      S.targets.push({ k: SIM.selKey({ mid: m.id, mk: 'ou', stat: 'goals', side: 2, per: 0, line: suggestLine(m, st, 'goals', 2), pick: 'Üst' }), ex: 1 });
-      S.targets.push({ k: SIM.selKey({ mid: m.id, mk: 'ou', stat: 'sot', side: 0, per: 0, line: suggestLine(m, st, 'sot', 0), pick: 'Üst' }), ex: 1 });
-    }
-    if (pm[1]) {
-      const m = pm[1], st = ST(m);
-      S.targets.push({ k: SIM.selKey({ mid: m.id, mk: 'ou', stat: 'cor', side: 2, per: 0, line: suggestLine(m, st, 'cor', 2), pick: 'Üst' }), ex: 1 });
-    }
+    // hedefler artık kendiliğinden eklenmez; kullanıcı "Hedef ekle" ile kendisi seçer
     saveSoon();
   }
 
@@ -1975,6 +2285,29 @@
         if (id) openDrawer(id, 'target');
         break;
       }
+      case 'slip-prune': {
+        const bad = new Set(slipItems().filter((it) => !(it.o > 0)).map((it) => it.x.k));
+        const prev = S.slip.slice();
+        S.slip = S.slip.filter((x) => !bad.has(x.k));
+        S.exSlip = false;
+        if (S.slip.length !== prev.length) toast((prev.length - S.slip.length) + ' seçim kaldırıldı', { act: 'Geri al', fn: () => { S.slip = prev; renderAll(); saveSoon(); } });
+        break;
+      }
+      case 'fav':
+        toggleFav(b.dataset.id);
+        break;
+      case 'ntf':
+        if (ntfOn()) {
+          S.ntf = false;
+          syncLock();
+          toast('Sistem bildirimleri kapandı; favori maç haberleri sayfada görünmeye devam eder.', { icon: I.bellOff });
+        } else enableNtf();
+        break;
+      case 'theme':
+        THEME.user = THEME.v === 'dark' ? 'light' : 'dark';
+        applyTheme(THEME.user);
+        lsSet(TKEY, THEME.user);
+        break;
       case 'sound':
         S.sound = !S.sound;
         if (S.sound) {
@@ -2046,12 +2379,15 @@
   // ayrıntısı (olaylar, tüm istatistikler) sık yenilenecek maçlar: ekrandaki paneller ve açık detay
   function focusIds() {
     const out = [];
+    if (doc.hidden) return out;
     if (vis('panel')) S.panels.slice(0, S.layout).forEach((id) => id && out.push(id));
     if (D) out.push(D.id);
     return out;
   }
   function wantIds() {
     const ids = new Set(focusIds());
+    S.panels.slice(0, S.layout).forEach((id) => id && ids.add(id));
+    S.fav.forEach((id) => ids.add(id));
     S.extra.forEach((id) => ids.add(id));
     S.targets.forEach((t) => ids.add(t.k.split('|')[0]));
     S.slip.forEach((x) => ids.add(x.k.split('|')[0]));
@@ -2066,8 +2402,19 @@
     refreshMatches();
     if (LIVE) SIM.want(focusIds(), wantIds());
     detect();
-    if (++tickN % 30 === 0) prune();
-    renderAll();
+    detectFav();
+    if (++tickN % 30 === 0) {
+      prune();
+      syncLock();
+    }
+    if (UI.deep) {
+      if (SIM.getMatch(UI.deep.id)) {
+        openDrawer(UI.deep.id, 'events');
+        UI.deep = null;
+      } else if (NOW > UI.deep.until) UI.deep = null;
+    }
+    // arka plandaki sekmede çizim seyrekleşir; algılama ve bildirimler her saniye çalışır
+    if (!doc.hidden || tickN % 10 === 0) renderAll();
   }
   function snapshot() {
     return { S: JSON.parse(JSON.stringify(S)), D: D ? { id: D.id, tab: D.tab } : null };
@@ -2092,6 +2439,8 @@
   function boot(data) {
     restore(lsGet(UIKEY));
     if (data && data.S) restore(data.S);
+    // izin sonradan geri alındıysa bildirim kapalı sayılır
+    if (S.ntf && !ntfOn()) S.ntf = false;
     buildSprite();
     modeUI();
     // arma yüklenemezse bir sonraki çizimde renkli kalkan gelir
@@ -2108,6 +2457,7 @@
     seedExamples();
     if (LIVE) SIM.want(focusIds(), wantIds());
     detect();
+    detectFav();
     applyView();
     const q = $('#q');
     if (q) q.value = S.q;
@@ -2121,8 +2471,36 @@
     if (dwh && dwp && window.ResizeObserver) new ResizeObserver(() => dwp.style.setProperty('--dwh', dwh.offsetHeight + 'px')).observe(dwh);
     renderAll();
     if (data && data.D && data.D.id) openDrawer(data.D.id, data.D.tab);
+    // bildirime tıklanınca açılan adres: #m=<maç>
+    const hm = /^#m=([^&]+)/.exec(location.hash || '');
+    if (hm) {
+      try {
+        UI.deep = { id: decodeURIComponent(hm[1]), until: Date.now() + 30000 };
+        history.replaceState(null, '', location.pathname + location.search);
+      } catch (e) {}
+    }
+    if (swOk()) {
+      navigator.serviceWorker.addEventListener('message', (e) => {
+        const d = e.data;
+        if (d && d.mp === 'open' && typeof d.id === 'string') openFromNtf(d.id);
+      });
+      if (S.ntf) regSW();
+    }
+    syncLock();
+    doc.addEventListener('visibilitychange', () => {
+      NOW = Date.now();
+      if (!doc.hidden) {
+        NT.unseen = 0;
+        if (doc.title !== NT.base) doc.title = NT.base;
+        renderAll();
+      }
+      if (LIVE) SIM.want(focusIds(), wantIds());
+    });
     initStore();
-    setInterval(tick, 1000);
+    BOOTED = true;
+    // arka plandaki sekmede de saniyede bir çalışır (tarayıcı zamanlayıcıları orada yavaşlatır)
+    if (MP.every) MP.every(tick, 1000);
+    else setInterval(tick, 1000);
     requestAnimationFrame(frame);
     addEventListener('claude:export', (ev) => {
       try {
@@ -2142,7 +2520,7 @@
     const h = String(location.hash || '').toLowerCase();
     if (h === '#sim' || !MP.live) return { mode: 'sim', why: 'forced' };
     // claude.ai önizlemesi dış siteye bağlanamaz
-    if (window.claude || /(^|\.)(claude\.ai|claudeusercontent\.com|anthropic\.com)$/i.test(location.hostname)) return { mode: 'sim', why: 'host' };
+    if (HOSTED || window.claude) return { mode: 'sim', why: 'host' };
     const bt = $('#boot');
     if (bt) bt.hidden = false;
     try {

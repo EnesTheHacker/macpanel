@@ -69,4 +69,50 @@
       ['Parma', 'PAR', '#ffdd00', '#0032a0', 70]
     ] }
   ];
+
+  // Düzenli çalışan iş: arka plandaki sekmede tarayıcılar zamanlayıcıları dakikada bire kadar
+  // yavaşlatabildiği için tik, mümkünse küçük bir Worker'dan gelir; olmazsa setInterval kullanılır.
+  MP.every = function (fn, ms) {
+    let w = null, id = 0;
+    const run = () => {
+      try {
+        fn();
+      } catch (e) {
+        if (typeof console !== 'undefined') console.error(e);
+      }
+    };
+    const fallback = () => {
+      if (w) w.terminate();
+      w = null;
+      if (!id) id = setInterval(run, ms);
+    };
+    try {
+      if (typeof Worker === 'function' && typeof Blob === 'function' && typeof URL !== 'undefined' && URL.createObjectURL) {
+        const url = URL.createObjectURL(new Blob(['setInterval(function(){postMessage(0)},' + Math.max(50, ms | 0) + ')'], { type: 'text/javascript' }));
+        w = new Worker(url);
+        let got = false;
+        w.onmessage = () => {
+          got = true;
+          run();
+        };
+        w.onerror = (e) => {
+          if (e && e.preventDefault) e.preventDefault();
+          fallback();
+        };
+        // işçi hiç çalışmazsa (ör. güvenlik kuralı engellediyse) normal zamanlayıcıya geç
+        setTimeout(() => {
+          if (!got && w) fallback();
+        }, Math.max(3000, ms * 3));
+      }
+    } catch (e) {
+      w = null;
+    }
+    if (!w) fallback();
+    return () => {
+      if (w) w.terminate();
+      w = null;
+      clearInterval(id);
+      id = -1;
+    };
+  };
 })(typeof window !== 'undefined' ? window : globalThis);

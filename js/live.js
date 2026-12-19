@@ -501,6 +501,7 @@
     if (gt <= 90) return 2;
     return gt <= 105 ? 3 : 4;
   }
+  const plName = (m, id) => (id != null && m.pl ? m.pl[id] || '' : '');
   function keysFrom(m, evs) {
     const out = [];
     const yel = new Set();
@@ -509,7 +510,8 @@
     for (const e of list) {
       const nm = String(e.eventType.name || ''), sub = String(e.eventType.subTypeName || '');
       const gt = Number(e.gameTime) || 0, ad = Number(e.addedTime) || 0;
-      const base = { s: sideOf(m, e.competitorId), c: Math.max(0, (gt + ad) * 60 - 30), p: perOf(Number(e.statusId), gt, ad), dm: minStr(Math.max(1, Math.floor(gt)), ad), wc: 0 };
+      const x0 = Array.isArray(e.extraPlayers) ? e.extraPlayers[0] : null;
+      const base = { s: sideOf(m, e.competitorId), c: Math.max(0, (gt + ad) * 60 - 30), p: perOf(Number(e.statusId), gt, ad), dm: minStr(Math.max(1, Math.floor(gt)), ad), wc: 0, pl: plName(m, e.playerId), as: plName(m, x0) };
       if (/^goal$/i.test(nm)) out.push(Object.assign(base, { t: 'goal', pen: /penalt/i.test(sub), og: /own/i.test(sub) }));
       else if (/red card/i.test(nm)) out.push(Object.assign(base, { t: 'rc', y2: /second|2nd/i.test(sub) || yel.has(e.playerId + '|' + e.gameTime + '|' + e.addedTime) }));
       else if (/yellow card/i.test(nm)) out.push(Object.assign(base, { t: 'yc' }));
@@ -593,7 +595,7 @@
       out.push({
         id: 'c' + (x.key || p + '-' + d.b + '-' + s + '-' + i), t, s, c: Math.max(0, (d.b + d.x) * 60 - 30), p, dm: minStr(Math.max(1, d.b), d.x),
         x: xy[0], y: xy[1], k: /penalt/i.test(sub) ? 'pen' : /head/i.test(String(x.bodyPart || '')) ? 'head' : /free kick/i.test(sub) ? 'fk' : '', seq: i,
-        xg: Number(x.xg) > 0 ? Number(x.xg) : 0
+        xg: Number(x.xg) > 0 ? Number(x.xg) : 0, pl: plName(m, x.playerId)
       });
     });
     return out;
@@ -780,7 +782,7 @@
       if (k.s < 0 || (k.t !== 'goal' && k.t !== 'yc' && k.t !== 'rc' && k.t !== 'sub' && k.t !== 'penmiss')) continue;
       if (k.t === 'goal' && !k.og && shots.some((e) => e.t === 'goal' && e.s === k.s && e.p === k.p && Math.abs(e.c - k.c) <= 150)) continue;
       const xy = k.t === 'goal' ? toPitch(k.s, 99.6, 50) : [null, null];
-      real.push({ id: 'k' + k.id, t: k.t === 'penmiss' ? 'pmiss' : k.t, s: k.s, c: k.c, p: k.p, dm: k.dm, x: xy[0], y: xy[1], k: k.pen ? 'pen' : '', y2: k.y2, seq: 0 });
+      real.push({ id: 'k' + k.id, t: k.t === 'penmiss' ? 'pmiss' : k.t, s: k.s, c: k.c, p: k.p, dm: k.dm, x: xy[0], y: xy[1], k: k.pen ? 'pen' : '', y2: k.y2, seq: 0, pl: k.pl || '' });
     }
     real.sort((a, b) => a.p - b.p || a.c - b.c || a.seq - b.seq);
     real.forEach(push);
@@ -1009,6 +1011,13 @@
   function real(m, st, s) {
     return realOdd(m, st, s) > 0;
   }
+  // bahis şirketinin dengeye en yakın toplam gol çizgisi (yoksa 0)
+  function mainLine(m, st) {
+    const live = st.ph === '1H' || st.ph === '2H' || st.ph === 'HT';
+    if (!live && st.ph !== 'pre') return 0;
+    const r = fitSrc(m, live, st.now || Date.now());
+    return r && r.line ? r.line : 0;
+  }
   // > 0: oran, 0: kapalı, -1: askıda (gol ya da kırmızı kart sonrası kısa süre)
   function oddOf(m, st, s) {
     if (st.ph === 'FT' || st.et) return 0;
@@ -1077,6 +1086,11 @@
     if (full) {
       m.detAt = at;
       m.pg = stt.pg ? { sec: stt.pg.sec, run: stt.pg.run, at, ph: stt.ph } : null;
+      if (Array.isArray(g.members)) {
+        const pl = {};
+        g.members.forEach((x) => x && x.id != null && (pl[x.id] = String(x.shortName || x.name || '')));
+        m.pl = pl;
+      }
       if (Array.isArray(g.events)) m.sumKeys = keysFrom(m, g.events);
       else if (!m.sumKeys) m.sumKeys = [];
       m.lines = linesFrom(g, m.status, m.sc);
@@ -1229,9 +1243,9 @@
     NET.started = true;
     started = new Promise((resolve, reject) => {
       pump();
-      const timer = setInterval(pump, 1000);
+      const stop = MP.every ? MP.every(pump, 1000) : ((t) => () => clearInterval(t))(setInterval(pump, 1000));
       const fail = () => {
-        clearInterval(timer);
+        stop();
         reject(new Error('no-data'));
       };
       const t0 = Date.now();
@@ -1294,7 +1308,7 @@
 
   MP.live = {
     LIVE: true, SRC: '365Scores', LEAGUES, STAT: SIM.STAT, PICKS: SIM.PICKS, selKey: SIM.selKey, grpKey: SIM.grpKey, parseKey: SIM.parseKey, valid: SIM.valid, selLabel: SIM.selLabel,
-    start, want, status, list, getMatch, isValidId, stateAt, poss, count, probs, oddOf, real, srcOf, evalSel, selProb, ftAt,
+    start, want, status, list, getMatch, isValidId, stateAt, poss, count, probs, oddOf, real, srcOf, mainLine, evalSel, selProb, ftAt,
     _M: M, _parseStatus: parseStatus, _parseLines: parseLines, _fitMu: fitMu, _applyGame: applyGame, _applyStats: applyStats, _applyBets: applyBets, _rebuild: rebuild, _feeds: FEEDS
   };
 })(typeof window !== 'undefined' ? window : globalThis);
