@@ -72,7 +72,14 @@
     t('MS', z.h > z.a ? '1' : z.h < z.a ? '2' : 'X'); if (z.h1 != null) t('İY', z.h1 + '-' + z.a1); t('2.5', z.h + z.a > 2 ? 'Üst' : 'Alt'); t('KG', z.h && z.a ? 'Var' : 'Yok'); if (s && s.co) t('Korner', s.co[0] + '-' + s.co[1]); if (s && s.yc) t('Kart', s.yc[0] + s.rc[0] + '-' + (s.yc[1] + s.rc[1])); return '<div class="res">' + h.join('') + '</div>';
   }
   const noOdds = (m) => { const p = F.phase(m); if (p === 'live') return m.l.gone || !m.l.ids.size ? 'Canlı oran yok' : ''; if (p === 'wait') return m.ss ? 'Canlı skor bekleniyor' : 'Maç başladı, skor henüz gelmedi'; return m.p.ids.size ? '' : 'İddaa bu maça oran açmadı'; };
+  // Değişmeyen maçın satırı yeniden üretilmez; satırda görünen her şey imzaya girer
   function row(m, grp, o) {
+    const s = m.sc, x = m.ss, d = x && F.D.get(x.id), sl = S.sel && S.sel.get(m.id), t = Date.now(), mv = Math.max(m.p.mt || 0, m.l.mt || 0), day = o && o.day;
+    const sig = [grp, S.wide, day ? U.dayName(U.day(m.ko)) : '', F.phase(m), F.clock(m), m.home, m.away, m.p.v, m.l.v, m.oc, m.mbs, m.s, s ? [s.h, s.a, s.r, s.ht, s.co, s.yc, s.rc].join(';') : '', x ? x.id + ';' + x.st + ';' + x.sc : '', d ? d.at : 0, S.open.has(m.id), !!S.favs[m.id], sl ? [sl.key, sl.line, sl.no, sl.t, sl.n].join(';') : '', MT.priceKey, t - mv < 135000 ? Math.floor(t / 10000) : 0].join('|');
+    const c = rowC.get(m); if (c && c.sig === sig) return c.h; const h = row0(m, grp, o); rowC.set(m, { sig, h }); return h;
+  }
+  const rowC = new WeakMap();
+  function row0(m, grp, o) {
     const p = F.phase(m), done = over(m), op = S.open.has(m.id), g2 = p === 'live' ? 'live' : grp, w = !m.p.ids.size && p === 'pre' && TP.fit(m).world, no = done ? '' : noOdds(m), day = o && o.day;
     if (S.wide) return '<div class="r ' + p + (op ? ' op' : '') + '">' + star(m) + clock(m, day) + mbs(m) + teams(m) + (done ? outcome(m) : no && !w ? '<div class="res no"><span>' + no + '</span></div>' : '<div class="odds">' + COLS[g2][1].map((d) => group(m, d)).join('') + '</div>') + (w ? wnote(m) : more(m)) + (op ? '<div class="xp">' + markets(m, 'hepsi') + '</div>' : '') + '</div>';
     return '<div class="r c ' + p + (op ? ' op' : '') + '"><div class="ch">' + clock(m, day) + teams(m) + '<span class="cr">' + mbs(m) + star(m) + '</span></div>' + (done ? outcome(m) : no && !w ? '<div class="res no"><span>' + no + '</span></div>' : (w ? '<p class="wn">İddaa oran açmadı; ≈ dünya bürolarından hesaplandı</p>' : '') + '<div class="fx">' + flat(m, g2) + '</div>') + (done || (no && !w) ? '' : more(m)) + (op ? '<div class="xp">' + markets(m, 'hepsi') + '</div>' : '') + '</div>';
@@ -125,12 +132,17 @@
   }
 
   // ---------- saha görüntüsü ----------
-  const track = (m, id) => { const u = F.tracker(m); return u ? '<div class="trk" data-k="' + id + '-' + m.ss.id + '" data-keep><iframe title="' + E(m.home + ' - ' + m.away) + ' canlı saha görüntüsü" src="' + E(u) + '" loading="lazy" sandbox="allow-scripts allow-same-origin" referrerpolicy="origin"></iframe></div>' : ''; };
+  /* Animasyonlu saha penceresi dışarıdan gelen ağır bir sayfadır. Android uygulamasında ekranla aynı işlem sırasını
+     paylaşır ve takılınca uygulamayı da dondurur; bu yüzden orada gömülmez, tek dokunuşla tarayıcıda açılır.
+     Sitede gömülür; sayfayı yavaşlattığı görülürse (S.slow) kendiliğinden açılmaz. */
+  const framed = (m) => !MT.INAPP && (!S.slow || S.slowOk === m.ss.id);
+  const track = (m, id) => { const u = F.tracker(m); return u && framed(m) ? '<div class="trk" data-k="' + id + '-' + m.ss.id + '" data-keep><iframe title="' + E(m.home + ' - ' + m.away) + ' canlı saha görüntüsü" src="' + E(u) + '" loading="lazy" sandbox="allow-scripts allow-same-origin" referrerpolicy="origin"></iframe></div>' : ''; };
 
   // Saha görüntüsü yoksa aynı yerde şu anki ihtimaller
+  function anim(m) { const u = F.tracker(m); if (!u) return ''; return '<div class="anm">' + (MT.INAPP ? '<a class="btn pri" href="' + E(u) + '">' + ic('pitch') + 'Saha animasyonunu aç</a><small>Tarayıcıda açılır</small>' : '<button type="button" class="btn pri" data-a="anm" data-v="' + E(m.ss.id) + '">' + ic('pitch') + 'Saha animasyonunu aç</button><small>Sayfayı yavaşlattığı için kendiliğinden açılmıyor</small>') + '</div>'; }
   function noTrack(m, k) {
-    const x = MT.livetips.calc(m), h = '<div class="trk no" data-k="' + k + '">'; if (!x) return h + '<p>Bu maçın saha görüntüsü yok.</p></div>'; const P = [1, 2, 3].map((n) => x.book.prob('MS', n, null));
-    return h + '<div class="np"><small>Maç sonucu ihtimali</small><div class="np3">' + [m.home, 'Beraberlik', m.away].map((n, i) => '<span><b>' + U.pct(P[i]) + '</b>' + E(n) + '</span>').join('') + '</div><i class="npb">' + P.map((v) => '<u style="width:' + (100 * v).toFixed(1) + '%"></u>').join('') + '</i><p>Kalan sürede beklenen gol: <b>' + TP.f1(x.left) + '</b>. Bir gol daha olma ihtimali: <b>' + U.pct(x.book.more()) + '</b></p></div></div>';
+    const x = MT.livetips.calc(m), an = anim(m), h = '<div class="trk no" data-k="' + k + '">'; if (!x) return h + (an || '<p>Bu maçın saha görüntüsü yok.</p>') + '</div>'; const P = [1, 2, 3].map((n) => x.book.prob('MS', n, null));
+    return h + '<div class="np"><small>Maç sonucu ihtimali</small><div class="np3">' + [m.home, 'Beraberlik', m.away].map((n, i) => '<span><b>' + U.pct(P[i]) + '</b>' + E(n) + '</span>').join('') + '</div><i class="npb">' + P.map((v) => '<u style="width:' + (100 * v).toFixed(1) + '%"></u>').join('') + '</i><p>Kalan sürede beklenen gol: <b>' + TP.f1(x.left) + '</b>. Bir gol daha olma ihtimali: <b>' + U.pct(x.book.more()) + '</b></p>' + an + '</div></div>';
   }
 
   // ---------- tavsiye ----------

@@ -12,13 +12,20 @@
 
   // Maçın gol beklentisi: İddaa'dan bir, dünya bürolarından bir hesap
   function fit(m) {
-    const b = m.p, ext = m.ss && F.D.get(m.ss.id), sig = b.at + '|' + (ext && ext.odds ? ext.at : 0), c = memo.get(m.id); if (c && c.sig === sig) return c;
+    const b = m.p, ext = m.ss && F.D.get(m.ss.id), sig = b.v + '|' + (ext && ext.odds ? ext.at : 0), c = memo.get(m.id); if (c && c.sig === sig) return c;
     const T = Q.targets(Array.from(b.ids.values()), (o) => o.odd), r = { sig, own: null, ext: null };
     if (T.length >= 6) { const x = Q.solve(T); if (x.err < 0.13) r.own = Q.joint(x); }
     if (r.own && ext && ext.odds) { const E = Q.targetsExt(ext.odds.map((k) => (ext.swap ? flip(k) : k))); if (E) { const y = Q.solve(E), a = r.own.x; if (y.err < 0.14 && Math.abs(y.lh - a.lh) < 1 && Math.abs(y.la - a.la) < 1) { y.s = a.s; r.ext = Q.joint(y); } } }
     if (!T.length && ext && ext.odds) { const E = Q.targetsExt(ext.odds.map((k) => (ext.swap ? flip(k) : k))); if (E) { const y = Q.solve(E); if (y.err < 0.16) { r.ext = Q.joint(y); r.world = true; } } }
     memo.set(m.id, r); return r;
   }
+  // Bir maçın hesabı kısa sürer ama yüzlercesi art arda yapılınca telefon ekranı donar: sırayla yapılır
+  const stale = (m) => { const c = memo.get(m.id), ext = m.ss && F.D.get(m.ss.id); return !c || c.sig !== m.p.v + '|' + (ext && ext.odds ? ext.at : 0); };
+  const known = (m) => memo.has(m.id);
+  const queue = (L) => L.forEach((m) => { if (stale(m)) U.later('p' + m.id, () => { if (F.phase(m) === 'pre') { fit(m); cands(m); } }); });
+  const dayList = (day) => { const L = [], t = Date.now() / 1000; F.M.forEach((m) => { if (m.pid && m.ko - t >= 30 && U.day(m.ko) === day && F.phase(m) === 'pre') L.push(m); }); return L.sort((a, b) => a.ko - b.ko); };
+  const prep = (day) => queue(dayList(day)); // günün maçlarını sıraya al
+  const ready = (day) => dayList(day).every(known);
   const flip = (k) => ({ key: k.key, rows: (k.rows || []).map((r) => (k.key === '1x2' ? { company: r.company, home: r.away, draw: r.draw, away: r.home } : r)) });
   // Bir seçeneğin ihtimali (0-1); dünya bürolarının oranı varsa ağırlık onda
   function prob(m, key, no, line, n) { const f = fit(m); if (!f.own) return f.ext ? f.ext.prob(key, no, line, n) : null; const a = f.own.prob(key, no, line, n); if (a == null || !f.ext) return a; return 0.35 * a + 0.65 * f.ext.prob(key, no, line, n); }
@@ -44,20 +51,21 @@ const near = (v) => (v >= 10 ? Math.round(v) : v >= 4 ? Math.round(v * 10) / 10 
   }
 
   const memoC = new Map();
-  function cands(m) {
+  function cands(m, old) { // old: sırada bekleyen maç için son hesap yeter
+    if (old) { const c = memoC.get(m.id); if (c && c.pk === (MT.priceKey || '')) return c.L; if (!known(m)) return []; }
     const f = fit(m); if (!f.own) return []; const fk = formOf(m) ? 1 : 0, sig = f.sig + '|' + fk + '|' + (MT.priceKey || ''), c = memoC.get(m.id); if (c && c.sig === sig) return c.L; const L = [];
     m.p.ids.forEach((k) => {
       const w = k.known && k.open && WANT[k.key]; if (!w || (k.line != null && Math.abs(k.line) < 1) || (k.key === 'AU' && k.line > 4.5)) return;
       k.outs.forEach((o) => { if (!w.includes(o.no)) return; const od = price(o); if (!(od >= 1.25 && od <= 4)) return; const p = prob(m, k.key, o.no, k.line, o.n); if (p == null) return; const x = { m, key: k.key, no: o.no, line: k.line, n: o.n, mid: k.id, odd: od, p, ev: p * od, mbs: k.mbs || m.mbs || 1, ext: !!f.ext }; x.form = formSays(m, k.key, o.no, k.line); L.push(x); });
     });
-    memoC.set(m.id, { sig, L }); return L;
+    memoC.set(m.id, { sig, L, pk: MT.priceKey || '' }); return L;
   }
   const kindOf = (c) => Object.keys(KIND).find((k) => c.odd >= KIND[k][1] && c.odd < KIND[k][2] && c.p >= KIND[k][3]) || null;
   // Pay ne kadar azsa (ihtimal x oran ne kadar yüksekse) puan o kadar yüksek; 1'in üstü ölçüm hatası sayılır
   function rate(c, k) { let s = Math.pow(c.p, KIND[k][4]) * Math.pow(Math.min(c.ev, 0.95), 3); if (c.form != null) s *= 1 + 0.12 * c.form; if (c.ext) s *= 1.04; if (c.key === 'HND') s *= 0.96; if (c.key === 'IYS') s *= 0.97; return s; }
   // Maçın tavsiyeleri: { safe, mid, high }
-  function best(m) {
-    if (F.phase(m) !== 'pre') return null; const r = {}, L = cands(m); let any = false;
+  function best(m, old) {
+    if (F.phase(m) !== 'pre') return null; const r = {}, L = cands(m, old); let any = false;
     Object.keys(KIND).forEach((k) => { let b = null, bs = 0; for (const c of L) { if (kindOf(c) !== k || c.ev < 0.74 || (c.form != null && c.form < -0.35)) continue; const s = rate(c, k); if (s > bs) { bs = s; b = c; } } if (b) { r[k] = Object.assign({}, b, { kind: k, s: bs }); any = true; } });
     return any ? r : null;
   }
@@ -102,7 +110,7 @@ const near = (v) => (v >= 10 ? Math.round(v) : v >= 4 ? Math.round(v * 10) / 10 
 
   /* Günün tavsiyeleri. Önce ihtimal/oran puanı, sonra maçın ne kadar takip edildiği (lig sırası, bahis çeşidi) */
   function list(day, kind) {
-    const L = [], t = Date.now() / 1000; F.M.forEach((m) => { if (!m.pid || U.day(m.ko) !== day || m.ko - t < 30) return; const b = best(m); if (!b || !b[kind]) return; const c = F.C.get(m.ci), pr = c ? c.prio : 99999; b[kind].rank = b[kind].s * (pr < 70 ? 1.12 : pr < 130 ? 1 : 0.92) * (1 + Math.min(0.08, (m.oc || 0) / 3000)) * (m.ss ? 1 : 0.95); L.push(b[kind]); });
+    const L = [], t = Date.now() / 1000; F.M.forEach((m) => { if (!m.pid || U.day(m.ko) !== day || m.ko - t < 30) return; const b = best(m, true); if (!b || !b[kind]) return; const c = F.C.get(m.ci), pr = c ? c.prio : 99999; b[kind].rank = b[kind].s * (pr < 70 ? 1.12 : pr < 130 ? 1 : 0.92) * (1 + Math.min(0.08, (m.oc || 0) / 3000)) * (m.ss ? 1 : 0.95); L.push(b[kind]); });
     return L.sort((x, y) => y.rank - x.rank);
   }
   // Hazır kuponlar: 3 ayrı maç, böylece İddaa'nın en az maç (MBS) kuralına her zaman uyar
@@ -112,5 +120,5 @@ const near = (v) => (v >= 10 ? Math.round(v) : v >= 4 ? Math.round(v * 10) / 10 
       if (P.length < n) return; P.forEach((c) => used.add(c.m.id)); P.sort((a, b) => a.m.ko - b.m.ko); out.push({ kind: k, name: KIND[k][0], note, legs: P, odd: P.reduce((t, c) => t * c.odd, 1), p: P.reduce((t, c) => t * c.p, 1) });
     }); return out;
   }
-  MT.tips = { KIND, fit, info, world, prob, cands, best, list, coupons, why, story, level, price, formOf, f1, nde, nsi, reset: () => { memo.clear(); memoC.clear(); } };
+  MT.tips = { KIND, fit, info, world, prob, cands, best, list, coupons, why, story, level, price, formOf, f1, nde, nsi, stale, queue, prep, ready, reset: () => { memoC.clear(); } };
 })(typeof window !== 'undefined' ? window : globalThis);

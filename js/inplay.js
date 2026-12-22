@@ -8,7 +8,9 @@
   const X1 = 2.2, X2 = 5.5, prof = (t) => (t <= 45 ? 0.8 + 0.2 * (t / 45) : 1.0 + 0.16 * ((t - 45) / 45));
   const TOT = (() => { let s = X1 * prof(45) + X2 * 1.12; for (let t = 1; t <= 90; t++) s += prof(t); return s; })();
   // Kalan dakikalar: [yoğunluk payı] listesi. half: 1 ilk yarı, 1.5 devre arası, 2 ikinci yarı
-  function steps(t, half, to) {
+  const known = new Map();
+  function steps(t, half, to) { const k = t + '|' + half + '|' + to; let r = known.get(k); if (!r) { if (known.size > 600) known.clear(); known.set(k, (r = steps0(t, half, to))); } return r; }
+  function steps0(t, half, to) {
     const r = []; if (half === 1) { for (let k = Math.floor(t) + 1; k <= 45; k++) r.push(prof(k)); const left = t < 45 ? X1 : Math.max(0.4, X1 - (t - 45)); r.push(left * prof(45)); if (to === 1) return r.map((x) => x / TOT); }
     if (to === 1) return []; for (let k = half === 2 ? Math.min(90, Math.floor(t)) + 1 : 46; k <= 90; k++) r.push(prof(k)); const e = half === 2 && t >= 90 ? Math.max(0.6, X2 - (t - 90)) : X2; for (let k = 0; k < 3; k++) r.push((e / 3) * 1.12); return r.map((x) => x / TOT);
   }
@@ -17,13 +19,14 @@
   const men = (own, opp) => Math.pow(0.62, Math.max(0, Math.min(2, own - opp))) * Math.pow(1.42, Math.max(0, Math.min(2, opp - own)));
   // st: {t, half, h, a, rh, ra}. Dönen tablo: kalan sürede (i, j) gol olma ihtimali; ng: sıradaki golü kim atar
   function grid(lh, la, st, to) {
-    let P = new Float64Array(N * N); P[0] = 1; const mh = men(st.rh || 0, st.ra || 0), ma = men(st.ra || 0, st.rh || 0), ng = [0, 0, 0], d0 = st.h - st.a; let quiet = 1;
+    let P = new Float64Array(N * N), R = new Float64Array(N * N); P[0] = 1; const A = [0, 0, 0, 0, 0], B = [0, 0, 0, 0, 0], E = [0, 0, 0, 0, 0], mh = men(st.rh || 0, st.ra || 0), ma = men(st.ra || 0, st.rh || 0), ng = [0, 0, 0], d0 = st.h - st.a; let quiet = 1;
     for (const w of steps(st.t, st.half, to)) {
-      const R = new Float64Array(N * N); for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-        const p = P[i * N + j]; if (p < 1e-9) continue; const d = d0 + i - j, a = lh * mh * lead(d) * w, b = la * ma * lead(-d) * w, s = a + b, no = Math.exp(-s), one = 1 - no;
+      for (let c = 0; c < 5; c++) { A[c] = lh * mh * lead(c - 2) * w; B[c] = la * ma * lead(2 - c) * w; E[c] = Math.exp(-(A[c] + B[c])); } // hız yalnızca skor farkına bağlı (-2 … +2)
+      R.fill(0); for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        const p = P[i * N + j]; if (p < 1e-9) continue; const d = d0 + i - j, c = d > 2 ? 4 : d < -2 ? 0 : d + 2, a = A[c], b = B[c], s = a + b, no = E[c], one = 1 - no;
         if (!i && !j) { ng[0] += quiet * one * (a / s); ng[2] += quiet * one * (b / s); quiet *= no; }
         R[i * N + j] += p * no; if (i + 1 < N) R[(i + 1) * N + j] += p * one * (a / s); else R[i * N + j] += p * one * (a / s); if (j + 1 < N) R[i * N + j + 1] += p * one * (b / s); else R[i * N + j] += p * one * (b / s);
-      } P = R;
+      } const T = P; P = R; R = T;
     }
     ng[1] = quiet; return { P, ng };
   }

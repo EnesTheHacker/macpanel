@@ -7,6 +7,7 @@
   const MT = (g.MT = g.MT || {}), U = MT.util, MK = MT.markets, Q = MT.match;
   const S = 'https://sportsbookv2.iddaa.com/sportsbook', T = 'https://statisticsv2.iddaa.com', P = 'https://sportscore.com/api';
 
+  const AK = new Map(); // birleşen maçların eski numaraları
   const M = new Map(), byEv = new Map(), byBri = new Map(), C = new Map();
   const net = { idd: { ok: 0, err: '', fails: 0 }, ss: { ok: 0, err: '', fails: 0 } };
   const subs = new Set(); let dirty = false, rev = 0;
@@ -27,11 +28,12 @@
   // ---------- maç kaydı ----------
   const clean = (s) => String(s == null ? '' : s).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
   function blank(id) { return { id, bri: 0, pid: null, lid: null, home: '', away: '', ci: null, ko: 0, mbs: null, oc: 0, il: false, ph: null, s: null, sc: null, live: false, p: box(), l: box(), pct: null, ss: null, log: [], seen: {} }; }
-  function box() { return { ids: new Map(), by: {}, at: 0, full: 0 }; }
+  let bv = 0; // oranlar gerçekten değişince artan sayı: aynı oranlar için hesap yinelenmez
+  function box() { return { ids: new Map(), by: {}, at: 0, full: 0, v: ++bv }; }
   function join(a, b) { // aynı maç iki kez açılmışsa birleştir
     if (a === b) return a; ['pid', 'lid', 'bri', 'mbs', 'ko', 'ci', 'home', 'away'].forEach((k) => { if (!a[k]) a[k] = b[k]; });
     if (!a.l.ids.size) a.l = b.l; if (!a.p.ids.size) a.p = b.p; if (!a.sc || (b.sc && b.sc.t > a.sc.t)) { a.sc = b.sc || a.sc; a.s = b.sc ? b.s : a.s; }
-    byEv.forEach((v, k) => { if (v === b) byEv.set(k, a); }); byBri.forEach((v, k) => { if (v === b) byBri.set(k, a); }); M.delete(b.id); a.alias = (a.alias || []).concat(b.id, b.alias || []); return a;
+    byEv.forEach((v, k) => { if (v === b) byEv.set(k, a); }); byBri.forEach((v, k) => { if (v === b) byBri.set(k, a); }); M.delete(b.id); [b.id].concat(b.alias || []).forEach((i) => AK.set(i, a)); a.alias = (a.alias || []).concat(b.id, b.alias || []); return a;
   }
   function find(bri, ids) {
     let m = bri ? byBri.get(String(bri)) : null;
@@ -46,14 +48,20 @@
     const t = now(), keep = new Map();
     raw.forEach((r) => {
       const k = MK.parse(r, NAMES), old = b.ids.get(k.id); k.at = t; k.det = full ? true : old ? old.det : false;
-      if (old) k.outs.forEach((o) => { const q = old.outs.find((x) => x.no === o.no); if (!q) return; if (q.odd > 1 && o.odd > 1 && q.odd !== o.odd) { o.mv = o.odd > q.odd ? 1 : -1; o.mt = t; o.from = q.odd; } else if (q.mt) { o.mv = q.mv; o.mt = q.mt; o.from = q.from; } });
+      if (old) k.outs.forEach((o) => { const q = old.outs.find((x) => x.no === o.no); if (!q) return; if (q.odd > 1 && o.odd > 1 && q.odd !== o.odd) { o.mv = o.odd > q.odd ? 1 : -1; o.mt = t; b.mt = t; o.from = q.odd; } else if (q.mt) { o.mv = q.mv; o.mt = q.mt; o.from = q.from; } });
       keep.set(k.id, k);
     });
     if (!full) b.ids.forEach((k, id) => { if (!keep.has(id) && k.det && b.full && t - b.full < 180000) keep.set(id, k); }); // ayrıntıdan gelenler bir süre daha geçerli
-    b.ids = keep; b.at = t; if (full) b.full = t;
+    if (!alike(b.ids, keep)) b.v = ++bv; b.ids = keep; b.at = t; if (full) b.full = t;
     const by = {}; keep.forEach((k) => { (by[k.key] = by[k.key] || []).push(k); });
     Object.keys(by).forEach((k) => by[k].sort((x, y) => (Array.isArray(x.line) ? 0 : (x.line || 0) - (y.line || 0)))); b.by = by;
   }
+  function alike(A, B) {
+    if (A.size !== B.size) return false;
+    for (const [id, k] of B) { const o = A.get(id); if (!o || o.open !== k.open || o.key !== k.key || o.mbs !== k.mbs || String(o.line) !== String(k.line) || o.outs.length !== k.outs.length) return false; for (let i = 0; i < k.outs.length; i++) { const x = o.outs[i], y = k.outs[i]; if (x.no !== y.no || x.odd !== y.odd || x.w !== y.w) return false; } }
+    return true;
+  }
+  const shut = (b) => { b.ids.forEach((x) => { x.open = false; }); b.gone = true; b.v = ++bv; };
   const side = (m) => (phase(m) === 'live' ? m.l : m.p);
   function mk(m, key, line, b) { const L = (b || side(m)).by[key]; if (!L) return null; if (line === undefined) return L.find((k) => k.open) || L[0]; return L.find((k) => (Array.isArray(k.line) ? String(k.line) === String(line) : k.line === line)) || null; }
 
@@ -115,20 +123,19 @@
   async function loadEvents(live) {
     const k = live ? 'l' : 'p', fresh = now() - fullAt[k] < (live ? 300000 : 1200000), v = fresh ? ver[k] : 0;
     const d = await idd(S + '/events?st=1&type=' + (live ? 1 : 0) + '&version=' + v);
-    if (d.isdiff === false || !v) { // tam liste: listeden düşen maçların oranlarını kapat
-      const on = new Set(d.events.map((e) => String(e.i))); M.forEach((m) => { const id = live ? m.lid : m.pid; if (id && !on.has(id)) { const b = live ? m.l : m.p; if (b.ids.size) { b.ids.forEach((x) => { x.open = false; }); b.gone = true; } if (live) m.live = false; } });
-      fullAt[k] = now();
+    const full = d.isdiff === false || !v; if (full) { // tam liste: listeden düşen maçların oranlarını kapat
+      const on = new Set(d.events.map((e) => String(e.i))); M.forEach((m) => { const id = live ? m.lid : m.pid; if (id && !on.has(id)) { const b = live ? m.l : m.p; if (b.ids.size && !b.gone) shut(b); if (live) m.live = false; } });
     }
-    (d.events || []).forEach((e) => { const m = upsert(e, live); if (m) { (live ? m.l : m.p).gone = false; if (live) m.live = true; } });
-    (d.rmi || []).forEach((i) => { const m = byEv.get(String(i && i.i ? i.i : i)); if (!m) return; const b = live ? m.l : m.p; b.ids.forEach((x) => { x.open = false; }); b.gone = true; if (live) m.live = false; });
+    await U.each(d.events || [], (e) => { const m = upsert(e, live); if (m) { (live ? m.l : m.p).gone = false; if (live) m.live = true; } });
+    (d.rmi || []).forEach((i) => { const m = byEv.get(String(i && i.i ? i.i : i)); if (!m) return; shut(live ? m.l : m.p); if (live) m.live = false; });
     if (d.sc) Object.keys(d.sc).forEach((i) => { const s = d.sc[i]; if (s.sid && s.sid !== 1) return; const m = byEv.get(String(i)); if (m && m.ph !== 2) setScore(m, s, false); });
-    ver[k] = d.version || ver[k]; relink(); touch();
+    ver[k] = d.version || ver[k]; if (full) fullAt[k] = now(); relink(); touch();
   }
   const days = new Map(); // gün -> {at, ids}
   async function loadDay(d) {
     const r = await idd(T + '/live-results?sportId=1&date=' + d), ids = [];
     Object.keys(r.competitions || {}).forEach((i) => { const c = r.competitions[i]; if (!C.has(String(i))) C.set(String(i), comp(c)); });
-    (r.events || []).forEach((e) => {
+    await U.each(r.events || [], (e) => {
       const m = find(e.betradarId, [e.eventId, e.mapId]); if (!m.home) { m.home = clean(e.homeTeam); m.away = clean(e.awayTeam); } if (!m.ko) m.ko = e.eventDate; if (!m.ci) m.ci = String(e.ci);
       m.ph = e.phase; const s = (r.sc || {})[e.eventId]; if (s) setScore(m, s, e.phase === 2 || e.phase === 3); ids.push(m);
     });
@@ -165,27 +172,33 @@
   const logo = (u, z) => (u && /^https:\/\/img\.thesports\.com\//.test(u) ? u + '!w' + (z || 50) : '');
   function item(x) { const p = String(x.url || '').split('/').filter(Boolean); return { at: now(), id: p[p.length - 1] || '', home: x.home, away: x.away, ko: Date.parse(x.time) / 1000, country: x.country, cs: x.competition_slug, hl: x.home_logo, al: x.away_logo, hs: x.home_slug, as: x.away_slug, mlive: !!x.coverage_mlive, rank: x.status === 'upcoming' ? 0 : 1, st: x.status, tx: String(x.status_text || ''), min: x.live_minute == null ? null : parseInt(x.live_minute, 10), sc: x.home_score != null && x.home_score !== '' ? [+x.home_score, +x.away_score] : null }; }
   async function loadList(key, q) { const d = await ss('/v1/fixtures/?sport=football' + q + '&limit=200'); const L = (d.matches || []).map(item).filter((x) => x.id && x.ko); lists.set(key, { at: now(), list: L, full: L.length >= 200 ? L[L.length - 1].ko : 0 }); listRev++; relink(); touch(); return L; }
-  let linked = '';
+  let linked = '', pairing = 0;
   function relink() {
     const sig = listRev + ':' + M.size; if (sig === linked || !lists.size) return; linked = sig;
     const seen = new Set(), all = []; lists.forEach((v) => v.list.forEach((x) => { if (seen.has(x.id)) return; seen.add(x.id); all.push(x); }));
+    const byId = new Map();
     const live = lists.get('canli'); if (live) { const L = new Map(live.list.map((x) => [x.id, x])); all.forEach((x, i) => { if (L.has(x.id)) all[i] = L.get(x.id); }); }
-    all.sort((a, b) => a.ko - b.ko); const ks = all.map((x) => x.ko); let learned = false;
+    all.sort((a, b) => a.ko - b.ko); all.forEach((x) => byId.set(x.id, x)); const ks = all.map((x) => x.ko);
     M.forEach((m) => {
-      if (m.ss) { const f = seen.has(m.ss.id) && all.find((x) => x.id === m.ss.id); if (f) Object.assign(m.ss, { at: f.at, mlive: f.mlive, st: f.st, tx: f.tx, min: f.min, sc: m.ss.swap && f.sc ? [f.sc[1], f.sc[0]] : f.sc }); return; }
+      if (m.ss) { const f = byId.get(m.ss.id); if (f) Object.assign(m.ss, { at: f.at, mlive: m.ss.mlive || f.mlive, st: f.st, tx: f.tx, min: f.min, sc: m.ss.swap && f.sc ? [f.sc[1], f.sc[0]] : f.sc }); return; }
       if (!m.home || !m.ko) return; let i = lb(ks, m.ko - 900); const near = []; while (i < all.length && all[i].ko <= m.ko + 900) near.push(all[i++]); if (!near.length) return;
-      const c = C.get(m.ci), r = Q.find({ home: m.home, away: m.away, ko: m.ko, country: c ? Q.country(c.cc, c.name) : null }, near.filter((x) => !(m.noss && m.noss.has(x.id)))); if (!r) return;
-      const x = r.x, w = r.swap; m.ss = { at: x.at, id: x.id, swap: w, hs: w ? x.as : x.hs, as: w ? x.hs : x.as, hl: w ? x.al : x.hl, al: w ? x.hl : x.al, cs: x.cs, mlive: x.mlive, st: x.st, tx: x.tx, min: x.min, sc: x.sc && w ? [x.sc[1], x.sc[0]] : x.sc };
-      if (x.cs && m.ci && !SLUG[m.ci] && r.score > 0.9) { SLUG[m.ci] = x.cs; learn[m.ci] = x.cs; learned = true; }
+      if (m.rsg === psig(m, near)) return; // adaylar değişmediyse sonuç da değişmez
+      if (!m.pq) { m.pq = 1; pairing++; } U.later('e' + m.id, () => { m.pq = 0; pairing--; if (!m.ss && M.get(m.id) === m) pair(m, near); if (!pairing) touch(); });
     });
-    if (learned) U.store.set('slug', Object.assign(U.store.get('slug', {}), learn));
+  }
+  const psig = (m, near) => { const c = C.get(m.ci); return m.home + '|' + m.away + '|' + (c ? c.cc + c.name : '') + '|' + (m.noss ? m.noss.size : 0) + '|' + near.map((x) => x.id).join(); };
+  const paired = () => lists.size > 0 && !pairing; // eşleştirme bitti mi
+  function pair(m, near) {
+    m.rsg = psig(m, near); const c = C.get(m.ci), r = Q.find({ home: m.home, away: m.away, ko: m.ko, country: c ? Q.country(c.cc, c.name) : null }, near.filter((x) => !(m.noss && m.noss.has(x.id)))); if (!r) return;
+    const x = r.x, w = r.swap; m.ss = { at: x.at, id: x.id, swap: w, hs: w ? x.as : x.hs, as: w ? x.hs : x.as, hl: w ? x.al : x.hl, al: w ? x.hl : x.al, cs: x.cs, mlive: x.mlive, st: x.st, tx: x.tx, min: x.min, sc: x.sc && w ? [x.sc[1], x.sc[0]] : x.sc };
+    if (x.cs && m.ci && !SLUG[m.ci] && r.score > 0.9) { SLUG[m.ci] = x.cs; learn[m.ci] = x.cs; U.later('slug', () => U.store.set('slug', Object.assign(U.store.get('slug', {}), learn))); }
   }
   function lb(a, v) { let l = 0, h = a.length; while (l < h) { const q = (l + h) >> 1; if (a[q] < v) l = q + 1; else h = q; } return l; }
   // İki kaynak uzun süre farklı skor gösteriyorsa eşleşme yanlış olabilir: bağlantıyı kopar
   function audit() { M.forEach((m) => { if (!m.ss || !m.ss.sc || phase(m) !== 'live' || !m.sc) return; const same = m.ss.sc[0] === m.sc.h && m.ss.sc[1] === m.sc.a; if (same) m.ss.bad = 0; else if (!m.ss.bad) m.ss.bad = now(); else if (now() - m.ss.bad > 420000) { (m.noss = m.noss || new Set()).add(m.ss.id); D.delete(m.ss.id); m.ss = null; linked = ''; } }); }
   // Maçın SportScore kaydı yoksa ligini ayrıca sor
   const asked = new Map();
-  function seek(m) { if (m.ss || !m.ci || !m.ko) return Promise.resolve(m.ss); const s = SLUG[m.ci]; if (!s) return Promise.resolve(null); const d = new Date(m.ko * 1000).toISOString().slice(0, 10), k = 'lig:' + s + ':' + d; const l = lists.get(k); if (l && now() - l.at < 1200000) return Promise.resolve(null); if (asked.has(k)) return asked.get(k); const p = loadList(k, '&competition=' + s + '&date=' + d).then(() => m.ss, () => null).finally(() => asked.delete(k)); asked.set(k, p); return p; }
+  function seek(m) { if (!m.ss) { U.rush('e' + m.id); if (m.ss) touch(); } if (m.ss || (lists.size && pairing) || !m.ci || !m.ko) return Promise.resolve(m.ss); const s = SLUG[m.ci]; if (!s) return Promise.resolve(null); const d = new Date(m.ko * 1000).toISOString().slice(0, 10), k = 'lig:' + s + ':' + d; const l = lists.get(k); if (l && now() - l.at < 1200000) return Promise.resolve(null); if (asked.has(k)) return asked.get(k); const p = loadList(k, '&competition=' + s + '&date=' + d).then(() => m.ss, () => null).finally(() => asked.delete(k)); asked.set(k, p); return p; }
 
   const LAB = { 'Ball Possession': ['pos', 'Topla oynama', 1], 'Shots on Target': ['on', 'İsabetli şut'], 'Shots off Target': ['off', 'İsabetsiz şut'], Attacks: ['att', 'Atak'], 'Dangerous Attacks': ['dan', 'Tehlikeli atak'], Corners: ['co', 'Korner'], 'Corner Kicks': ['co', 'Korner'], Fouls: ['fo', 'Faul'], Offsides: ['of', 'Ofsayt'], Saves: ['sv', 'Kurtarış'], 'Yellow Cards': ['yc', 'Sarı kart'], 'Red Cards': ['rc', 'Kırmızı kart'], 'Total Shots': ['sh', 'Şut'] };
   const INC = { 1: ['goal', 'Gol'], 8: ['goal', 'Penaltıdan gol'], 17: ['goal', 'Kendi kalesine gol'], 3: ['yc', 'Sarı kart'], 4: ['rc', 'Kırmızı kart'], 9: ['sub', 'Oyuncu değişikliği'], 16: ['miss', 'Penaltı kaçtı'], 28: ['var', 'VAR incelemesi'], 29: ['so', 'Seri penaltı: gol'], 30: ['sox', 'Seri penaltı: kaçtı'] };
@@ -202,7 +215,7 @@
   const wait = new Map();
   // Form ve maç öncesi bilgiler tarayıcıda da saklanır; sayfa yenilenince baştan sorulmaz
   const PC = U.store.get('cache', {}), LIFE = { h: 6 * 3600000, d: 1800000 }; Object.keys(PC).forEach((k) => { const o = PC[k]; if (!o || !(now() - o.at < LIFE[k[0]])) delete PC[k]; else (k[0] === 'h' ? H : D).set(k.slice(1), o); });
-  let pt = 0; const stash = (k, r) => { if (k[0] === 's' || (k[0] === 'd' && (r.inc.length || r.stats.length))) return; PC[k] = r; if (pt) return; pt = setTimeout(() => { pt = 0; const K = Object.keys(PC).filter((x) => (now() - PC[x].at < LIFE[x[0]] ? true : (delete PC[x], false))).sort((a, b) => PC[a].at - PC[b].at); K.slice(0, Math.max(0, K.length - 260)).forEach((x) => delete PC[x]); U.store.set('cache', PC); }, 4000); };
+  let pt = 0; const stash = (k, r) => { if (k[0] === 's' || (k[0] === 'd' && (r.inc.length || r.stats.length))) return; PC[k] = r; if (pt) return; pt = setTimeout(() => { pt = 0; const K = Object.keys(PC).filter((x) => (now() - PC[x].at < LIFE[x[0]] ? true : (delete PC[x], false))).sort((a, b) => PC[a].at - PC[b].at); K.slice(0, Math.max(0, K.length - 260)).forEach((x) => delete PC[x]); U.store.set('cache', PC); }, 20000); };
   const once = (map, k, age, fn) => { const o = map.get(k); if (o && now() - o.at < age) return Promise.resolve(o); const w = (map === D ? 'd' : map === H ? 'h' : 's') + k; if (wait.has(w)) return wait.get(w); const p = fn().then((r) => { r.at = now(); map.set(k, r); stash(w, r); touch(); return r; }).catch(() => o || null).finally(() => wait.delete(w)); wait.set(w, p); return p; };
   const ssDetail = (m, age) => (m.ss ? once(D, m.ss.id, age || 55000, () => ss('/widget/match/?sport=football&id=' + encodeURIComponent(m.ss.id)).then((r) => { const x = r.match || r; if (!x || !x.home) throw new Error('boş'); const r1 = shape(x, m.ss.swap), o = D.get(m.ss.id); if (!r1.odds && o && o.odds) r1.odds = o.odds; return r1; })) : Promise.resolve(null));
   function ssForm(m) {
@@ -239,7 +252,7 @@
     job('fill', () => (hidden() ? 120000 : fillWork ? 1200 : 15000), async () => {
       const L = near(), w = L.filter((x) => x.ss && !x.p.ids.size && phase(x) === 'pre' && !fresh(D.get(x.ss.id), 1800000) && (x.wt || 0) < now() - 600000).slice(0, 4), q = L.find((x) => !x.ss && canSeek(x)); fillWork = w.length > 0 || !!q;
       w.forEach((x) => { x.wt = now(); }); await Promise.all(w.map((x) => ssDetail(x, 1800000)).concat(q ? [seek(q)] : []));
-    }, () => lists.size > 0);
+    }, paired);
     job('sslive', () => (MT.BG ? 80000 : hidden() ? 180000 : 60000), async () => { await loadList('canli', '&status=live'); audit(); }, () => liveCount() > 0 || want.pulse);
   }
   function tick() { if (MT.INAPP && !MT.BG && document.hidden) return; const t = now(); J.forEach((j) => { if (j.busy || t < j.next || (j.when && !j.when())) return; j.busy = true; Promise.resolve().then(j.fn).then(() => { j.fails = 0; j.next = now() + j.iv(); }, () => { j.fails++; j.next = now() + Math.min(120000, 4000 * Math.pow(2, Math.min(5, j.fails - 1))); touch(); }).finally(() => { j.busy = false; }); }); }
@@ -247,5 +260,5 @@
   let started = false;
   function start() { if (started) return; started = true; setup(); tick(); U.every(tick, 1000); if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) { kick('live'); kick('day'); } }); if (g.addEventListener) g.addEventListener('online', () => { net.ss.fails = 0; kick(); }); }
 
-  MT.feed = { M, C, D, H, ST, net, days, want, start, kick, on: (f) => { subs.add(f); return () => subs.delete(f); }, rev: () => rev, ready: () => fullAt.p > 0 && fullAt.l > 0, get: (id) => M.get(id) || Array.from(M.values()).find((m) => m.alias && m.alias.includes(id)) || null, byEvent: (i) => byEv.get(String(i)) || null, phase, clock, state, score, alt, half: (m) => halfOf(m.s, m.sc && m.sc.min), mk, side, detail, loadDay, seek, ssDetail, ssForm, ssTeam, ssTable, tracker, logo, liveCount, SLUG, paired: () => lists.size > 0, _: { upsert, setScore, loadEvents, relink, lists, item, shape, setMarkets, job: J, loadList, comp } };
+  MT.feed = { M, C, D, H, ST, net, days, want, start, kick, on: (f) => { subs.add(f); return () => subs.delete(f); }, rev: () => rev, ready: () => fullAt.p > 0 && fullAt.l > 0, get: (id) => M.get(id) || AK.get(id) || null, byEvent: (i) => byEv.get(String(i)) || null, phase, clock, state, score, alt, half: (m) => halfOf(m.s, m.sc && m.sc.min), mk, side, detail, loadDay, seek, ssDetail, ssForm, ssTeam, ssTable, tracker, logo, liveCount, SLUG, paired, _: { upsert, setScore, loadEvents, relink, lists, item, shape, setMarkets, job: J, loadList, comp } };
 })(typeof window !== 'undefined' ? window : globalThis);

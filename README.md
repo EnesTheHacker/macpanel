@@ -8,7 +8,7 @@ Günün iddaa bülteni, bütün oranlar, canlı skorlar, maç tavsiyeleri ve kup
 ## Neler var
 
 - **Bülten:** Günün bütün maçları. Maç sonucu, çifte şans, 1.5 / 2.5 / 3.5 alt/üst ve karşılıklı gol listede görünür; "+" düğmesi maçın bütün oranlarını açar.
-- **Canlı:** Oynanan maçlar için saha görüntüsü, istatistikler, canlı oranlar ve canlı tavsiyeler. "Yayın görünümü" OBS için tam ekran düzendir.
+- **Canlı:** Oynanan maçlar için saha görüntüsü (uygulamada tek dokunuşla tarayıcıda açılır), istatistikler, canlı oranlar ve canlı tavsiyeler. "Yayın görünümü" OBS için tam ekran düzendir.
 - **Tavsiyeler:** Maç öncesi tavsiyeler, hazır kuponlar ve oynanan maçlardan öne çıkan bahisler. Her birinin ihtimali, adil oranı ve nedeni yazar; sonuçları kaydedilir.
 - **Kuponum:** Oranlara dokunarak kupon hazırla, takip et; maçlar bitince kendiliğinden sonuçlanır. Kuponlar sanaldır, para yatırılmaz, yalnızca o cihazda saklanır.
 - **Bildirimler:** Canlı tavsiyeler; favori ve kupon maçlarında gol, kırmızı kart, devre arası ve maç sonu; kupon sonucu.
@@ -17,7 +17,7 @@ Günün iddaa bülteni, bütün oranlar, canlı skorlar, maç tavsiyeleri ve kup
 
 Uygulama kapalıyken ve ekran kilitliyken de canlı maçları izler, uygun bir bahis çıkınca bildirim gönderir.
 
-1. `macpanel.apk` dosyasını telefona indir ve aç. Telefon sorarsa bu kaynaktan yüklemeye izin ver.
+1. `macpanel.apk` dosyasını telefona indir ve aç. Telefon sorarsa bu kaynaktan yüklemeye izin ver. Telefonda 1.1 ya da daha eskisi kuruluysa önce onu sil: 1.2'de imza anahtarı değişti, üstüne kurulmaz.
 2. Uygulamada "Bildirimleri aç"a dokun, bildirim iznini ver ve pil kısıtlamasını kaldır.
 3. Xiaomi, Huawei, Oppo, Vivo ve Samsung gibi telefonlarda ayarlardan uygulama için "otomatik başlatma"yı aç ve onu uykuya alınan uygulamalardan çıkar; yoksa telefon arka plandaki izlemeyi durdurabilir.
 
@@ -45,4 +45,4 @@ Site derleme gerektirmez: `index.html`, `css/`, `js/`. Uygulamanın kaynağı `a
 ANDROID_JAR=<android.jar> KEY=<imza.jks> KEY_PASS=<parola> android/build.sh macpanel.apk
 ```
 
-Yeni sürüm: `android/AndroidManifest.xml` içindeki `versionCode` ve `versionName` artırılır, aynı anahtarla derlenir, `surum.json` aynı numaraya getirilir. Uygulama açıldığında yeni sürümü haber verir. İmza anahtarı depoda tutulmaz; anahtar kaybolursa kurulu uygulama güncellenemez.
+Yeni sürüm: `android/AndroidManifest.xml` içindeki `versionCode` ve `versionName` artırılır, aynı anahtarla derlenir, `surum.json` aynı numaraya getirilir. Uygulama açıldığında yeni sürümü haber verir. İmza anahtarı depoda tutulmaz; anahtar kaybolursa kurulu uygulama güncellenemez. 1.2 yeni bir anahtarla imzalandı; eski sürümler onu üstüne kuramayacağı için `surum.json` bilerek 1.1'de bırakıldı, sonraki sürümde yeni numaraya getirilir.

@@ -24,7 +24,7 @@
   // Canlı tavsiyeler. e.rec: verilmiş tavsiyeler (yeniden eskiye); değiştiyse e.keep(rec) çağrılır
   let pt = 0;
   function tips(e, emit) {
-    const t = now(); if (t - pt > 45000 || !pt) { pt = t; LT.keepPrior(); } const R = e.rec; let ch = false;
+    const t = now(); if (t - pt > 45000 || !pt) { pt = LT.keepPrior() ? t - 40000 : t; } const R = e.rec; let ch = false;
     LT.settle(R).forEach((r) => { ch = true; if (e.ntf.res !== false) { emit(Object.assign({ ch: 'tip', tag: 't' + r.id, id: r.mid, quiet: true }, LT.done(r))); } });
     const saat = +U.hm(t / 1000).slice(0, 2), gece = e.ntf.night && saat >= 1 && saat < 8;
     if (e.issue && !gece) { const c = LT.next(R, e.ntf.freq); if (c) { const r = LT.rec(c), x = LT.text(r); R.unshift(r); ch = true; emit({ ch: 'tip', tag: 't' + r.id, id: r.mid, sub: x.sub, title: x.title, body: x.body, more: x.more + ' ' + LT.why(c).map((y) => y.t).join(' '), icon: c.m.ss ? F.logo(c.m.ss.hl, 80) : '' }); } }

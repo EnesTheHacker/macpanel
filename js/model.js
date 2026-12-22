@@ -98,12 +98,19 @@
   /* Skor tablosu (ilk yarı + ikinci yarı). prob(key, no, line, n) her skor bahsinin ihtimalini verir */
   function joint(x) {
     const a = pois(x.lh * x.s, 7), b = pois(x.la * x.s, 7), c = pois(x.lh * (1 - x.s), 8), d = pois(x.la * (1 - x.s), 8);
-    const P = [], S = []; let sum = 0;
-    for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) for (let k = 0; k < 8; k++) for (let l = 0; l < 8; l++) {
+    const P = new Float64Array(3136); let sum = 0, q = 0;
+    for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) for (let k = 0; k < 8; k++) for (let l = 0; l < 8; l++, q++) {
       const p = a[i] * b[j] * c[k] * d[l] * Math.max(0.01, tau(i + k, j + l, x.lh, x.la, x.rho)); if (p < 1e-9) continue;
-      P.push(p); S.push([i, j, i + k, j + l]); sum += p;
+      P[q] = p; sum += p;
     }
-    return { x, prob(key, no, line, n) { const f = M().score(key); if (!f) return null; let t = 0; for (let q = 0; q < P.length; q++) { const s = S[q]; if (f(no, line, s[0], s[1], s[2], s[3], n)) t += P[q]; } return t / sum; } };
+    return { x, prob(key, no, line, n) { const I = hits(key, no, line, n); if (!I) return null; let t = 0; for (let z = 0; z < I.length; z++) t += P[I[z]]; return t / sum; } };
+  }
+  // Bir bahsi tutturan skorların sıra numaraları. Bütün maçlarda aynıdır, bir kez bulunur
+  const HIT = new Map();
+  function hits(key, no, line, n) {
+    const f = M().score(key); if (!f) return null; const id = key + '|' + no + '|' + line + '|' + n; let r = HIT.get(id); if (r) return r;
+    const L = []; let q = 0; for (let i = 0; i < 7; i++) for (let j = 0; j < 7; j++) for (let k = 0; k < 8; k++) for (let l = 0; l < 8; l++, q++) if (f(no, line, i, j, i + k, j + l, n)) L.push(q);
+    if (HIT.size > 800) HIT.clear(); r = Uint16Array.from(L); HIT.set(id, r); return r;
   }
 
   // Dış piyasa (en çok 8 büro): iade düşülmüş ihtimaller -> hedef listesi

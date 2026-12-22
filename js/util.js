@@ -26,11 +26,25 @@
   // Uygulama ekranı kapanınca sayfanın sayaçlarını durdur; arka planı ayrı izleyici yürütür
   let slept = false; function sleep(on) { if (slept === on) return; slept = on; jobs.forEach((f, id) => { if (W) W.postMessage([id, on ? 0 : f.ms]); else if (on) clearInterval(f.t); else f.t = setInterval(f, f.ms); }); }
 
+  /* Uzun hesaplar sıraya girer: her turda birkaç ms çalışır, aralarda ekrana ve dokunuşlara yer kalır.
+     Android uygulamasında ekran ile arka plan izleyicisi aynı işlem sırasını paylaşır; biri uzun sürerse ikisi de donar.
+     Görünmeyen sayfada tarayıcı sayaçları yavaşlatır, orada beklemek yerine mesajla devam edilir. */
+  const away = () => !!MT.BG || !!(doc && doc.hidden), ch = typeof MessageChannel === 'function' ? new MessageChannel() : null, wq = [];
+  if (ch) ch.port1.onmessage = () => { const f = wq.shift(); if (f) f(); };
+  const turn = (f, ms) => { if (ch && away()) { wq.push(f); ch.port2.postMessage(0); } else setTimeout(f, ms || 0); }, clk = () => (g.performance ? g.performance.now() : Date.now());
+  const Q = new Map(), ends = new Set(); let on = false;
+  function slice() { const t = clk(); for (const [k, f] of Q) { Q.delete(k); try { f(); } catch (e) { console.error(e); } if (clk() - t > 6) break; } if (Q.size) turn(slice, 16); else { on = false; ends.forEach((f) => f()); } }
+  function later(k, f) { Q.set(k, f); if (!on) { on = true; turn(slice, 0); } }
+  const rush = (k) => { const f = Q.get(k); if (f) { Q.delete(k); f(); } }, onIdle = (f) => { ends.add(f); };
+  async function each(L, f) { let t = clk(); for (const x of L) { f(x); if (clk() - t > 8) { await new Promise((r) => turn(r, 8)); t = clk(); } } } // uzun liste: arada soluk alır
+
   // İstanbul saati
   const fD = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' });
   const fT = new Intl.DateTimeFormat('tr-TR', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hour12: false });
-  const day = (sec) => fD.format(new Date(sec * 1000)); // "2026-12-22"
-  const hm = (sec) => fT.format(new Date(sec * 1000)); // "20:30"
+  // Tarih biçimleme telefonda pahalı ve her çizimde binlerce kez istenir: dakika başına bir kez hesapla
+  const perMin = (f) => { const c = new Map(); return (sec) => { const k = Math.floor(sec / 60); let v = c.get(k); if (v === undefined) { if (c.size > 5000) c.clear(); v = f.format(new Date(sec * 1000)); c.set(k, v); } return v; }; };
+  const day = perMin(fD); // "2026-12-22"
+  const hm = perMin(fT); // "20:30"
   const today = () => day(Date.now() / 1000);
   const shift = (d, n) => { const p = d.split('-').map(Number), t = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n, 12)); return t.toISOString().slice(0, 10); };
   const G = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'], Gk = ['Paz', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt'];
@@ -93,5 +107,5 @@
     have.forEach((n, k) => { if (!seen.has(k)) { n.remove(); have.delete(k); } });
   }
 
-  MT.util = { paint, every, sleep, day, hm, today, shift, dayName, dayNum, wd, esc, odd, pct, lower, plain, store, morph };
+  MT.util = { paint, every, sleep, later, rush, onIdle, each, day, hm, today, shift, dayName, dayNum, wd, esc, odd, pct, lower, plain, store, morph };
 })(typeof window !== 'undefined' ? window : globalThis);

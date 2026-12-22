@@ -10,10 +10,11 @@
 
   // ---------- maç öncesi beklenti ----------
   let PRI = U.store.get('pri', {}), ps = '';
-  function keepPrior() { // başlamasına 3 saatten az kalan maçların beklentisini yaz
+  function keepPrior() { const late = []; // başlamasına 3 saatten az kalan maçların beklentisini yaz
     const t = now() / 1000; PRI = U.store.get('pri', PRI) || {}; Object.keys(PRI).forEach((k) => { if (t - PRI[k][2] > 4 * 3600) delete PRI[k]; });
-    F.M.forEach((m) => { if (F.phase(m) !== 'pre' || m.ko - t > 3 * 3600 || m.ko - t < -120) return; const x = TP.info(m); if (x) PRI[m.id] = [+x.lh.toFixed(3), +x.la.toFixed(3), m.ko]; });
+    F.M.forEach((m) => { if (F.phase(m) !== 'pre' || m.ko - t > 3 * 3600 || m.ko - t < -120) return; if (TP.stale(m)) { late.push(m); return; } const x = TP.info(m); if (x) PRI[m.id] = [+x.lh.toFixed(3), +x.la.toFixed(3), m.ko]; });
     const s = JSON.stringify(PRI); if (s !== ps) { ps = s; U.store.set('pri', PRI); }
+    TP.queue(late); return late.length; // sıradakiler birazdan yazılır
   }
   const prior = (m) => PRI[m.id] || (m.alias || []).map((a) => PRI[a]).find(Boolean) || null;
 
@@ -23,8 +24,9 @@
     return { t: m.sc.min, half, h: m.sc.h, a: m.sc.a, rh: rc[0], ra: rc[1] };
   }
   const memo = new Map();
+  const sigOf = (m, st) => [m.l.v, st.t, st.half, st.h, st.a, st.rh, st.ra, prior(m) ? 1 : 0].join('|');
   function calc(m) { // birleşik beklenti
-    const st = state(m); if (!st || m.l.gone || !m.l.ids.size) return null; const pr = prior(m), sig = [m.l.at, st.t, st.half, st.h, st.a, st.rh, st.ra, pr ? 1 : 0].join('|'), c = memo.get(m.id); if (c && c.sig === sig) return c.r;
+    const st = state(m); if (!st || m.l.gone || !m.l.ids.size) return null; const pr = prior(m), sig = sigOf(m, st), c = memo.get(m.id); if (c && c.sig === sig) return c.r;
     const lv = I.solve(Array.from(m.l.ids.values()), (o) => o.odd, st, pr ? [pr[0], pr[1]] : null); let r = null;
     if (lv && lv.err < 0.16) { const w = pr ? LIVEW : 1, mix = (a, b) => Math.exp(w * Math.log(a) + (1 - w) * Math.log(b)), lh = pr ? mix(lv.lh, pr[0]) : lv.lh, la = pr ? mix(lv.la, pr[1]) : lv.la, off = pr ? Math.abs(Math.log((lv.lh + lv.la) / (pr[0] + pr[1]))) : 0; r = { st, lv, pr, lh, la, off, book: I.book(lh, la, st) }; r.left = (lh + la) * I.share(st.t, st.half); }
     memo.set(m.id, { sig, r }); return r;
@@ -38,14 +40,22 @@
     const c = calc(m); if (!c) return []; const st = c.st, L = [], p0 = push(m); m.l.ids.forEach((k) => {
       const w = k.known && k.open && WANT[k.key]; if (!w || (k.line != null && !Array.isArray(k.line) && k.key !== 'SIR' && Math.abs(k.line) < 1)) return; if (k.key === 'KAL' && !(k.line[0] === st.h && k.line[1] === st.a)) return; if (k.key === 'KAL' && st.h === 0 && st.a === 0 && m.l.by.MS) return; // 0-0'da maç sonucuyla aynı bahis
       if (k.key === 'IYAU' && (st.half !== 1 || st.t > 36)) return; if (k.key === 'AU' && k.line < st.h + st.a) return;
-      k.outs.forEach((o) => { if (!w.includes(o.no)) return; const od = TP.price(o); if (!(od >= 1.25 && od <= 2.75)) return; const p = c.book.prob(k.key, o.no, k.line); if (p == null) return; const x = { m, key: k.key, no: o.no, line: k.key === 'KAL' ? k.line : k.line, n: o.n, mid: k.id, odd: od, p, ev: p * od, mbs: k.mbs || m.mbs || 1, live: true, st, own: !!c.pr }; const up = x.key === 'AU' || x.key === 'IYAU' ? 0 : x.key === 'KG' ? 0 : x.no === 1 ? 1 : x.no === 3 ? -1 : 0; x.push = up && p0 != null ? up * p0 : null; L.push(x); });
+      k.outs.forEach((o) => { if (!w.includes(o.no)) return; const od = TP.price(o); if (!(od >= 1.25 && od <= 2.75)) return; const p = c.book.prob(k.key, o.no, k.line); if (p == null) return; const x = { m, key: k.key, no: o.no, line: k.key === 'KAL' ? k.line : k.line, n: o.n, mid: k.id, odd: od, p, ev: p * od, mbs: k.mbs || m.mbs || 1, live: true, st, x: c, own: !!c.pr }; const up = x.key === 'AU' || x.key === 'IYAU' ? 0 : x.key === 'KG' ? 0 : x.no === 1 ? 1 : x.no === 3 ? -1 : 0; x.push = up && p0 != null ? up * p0 : null; L.push(x); });
     }); return L;
   }
   const score = (c) => Math.pow(c.p, 0.75) * Math.pow(Math.min(c.ev, 0.95), 2) * (1 + (c.push == null ? 0 : 0.08 * c.push)) * (c.own ? 1.05 : 1);
   // Maçın en iyi canlı bahsi
   function best(m) { let b = null; for (const c of cands(m)) { if (c.p < 0.5 || c.ev < 0.75 || (c.push != null && c.push < -0.35)) continue; c.s = score(c); if (!b || c.s > b.s) b = c; } return b; }
   const lsum = (m) => { const l = F.C.get(m.ci), p = l ? (l.cc === 'TR' ? 0 : l.prio) : 9999; return p < 70 ? 1.06 : p < 200 ? 1.02 : 1; };
-  function list() { const L = []; F.M.forEach((m) => { if (F.phase(m) !== 'live') return; const b = best(m); if (b) { b.rank = b.s * lsum(m); L.push(b); } }); return L.sort((x, y) => y.rank - x.rank); }
+  // Bütün canlı maçlar: hesap sırayla yapılır. Sırası gelmeyen maçta, skor aynıysa birkaç dakikalık son hesap geçerlidir
+  const last = new Map(), scoreOf = (st) => [st.half, st.h, st.a, st.rh, st.ra].join(), open = (m) => (F.phase(m) === 'live' && !m.l.gone && m.l.ids.size ? state(m) : null);
+  const sigAll = (m, st) => { const d = m.ss && F.D.get(m.ss.id); return sigOf(m, st) + '|' + (MT.priceKey || '') + '|' + (d ? d.at : 0); };
+  const work = (m) => { const st = open(m); if (!st) return last.delete(m.id); const b = best(m); if (b) b.rank = b.s * lsum(m); last.set(m.id, { sig: sigAll(m, st), b, t: st.t, k: scoreOf(st) }); };
+  const fresh = (m) => { const st = open(m), c = last.get(m.id); return !!st && !!c && c.sig === sigAll(m, st); };
+  function list() {
+    const L = []; F.M.forEach((m) => { const st = open(m); if (!st) return; const c = last.get(m.id); if (!c || c.sig !== sigAll(m, st)) U.later('l' + m.id, () => work(m)); if (c && c.b && c.k === scoreOf(st) && st.t - c.t < 5) L.push(c.b); });
+    return L.sort((x, y) => y.rank - x.rank);
+  }
 
   // ---------- bildirim kararı ----------
   // Sıklık: en az kaç dakikada bir, en az ihtimal, en az değer (ihtimal x oran)
@@ -60,14 +70,14 @@
   function next(rec, freq) {
     const f = FREQ[freq] || FREQ.orta, t = now(), last = rec[0]; if (last && t - last.at < f.gap * 60000) return null; const d = U.today(); if (rec.filter((r) => U.day(r.at / 1000) === d).length >= f.day) return null;
     for (const c of list()) {
-      if (c.p < f.p || c.ev < f.ev) continue; const m = c.m; if (!time(c.st) || t - m.l.at > 75000 || !agree(m) || !calm(m)) continue; const mine = rec.filter((r) => r.mid === m.id); if (mine.length >= 2 || mine.some((r) => t - r.at < 25 * 60000 || (r.key === c.key && String(r.line) === String(c.line)) || !both(r, c, c.st))) continue;
+      if (c.p < f.p || c.ev < f.ev) continue; const m = c.m; if (!fresh(m) || !time(c.st) || t - m.l.at > 75000 || !agree(m) || !calm(m)) continue; const mine = rec.filter((r) => r.mid === m.id); if (mine.length >= 2 || mine.some((r) => t - r.at < 25 * 60000 || (r.key === c.key && String(r.line) === String(c.line)) || !both(r, c, c.st))) continue;
       const k = [m.id, c.key, c.no, c.line].join('|'); if (hold.k !== k) { hold = { k, at: t }; return null; } if (t - hold.at < 15000) return null; // iki bakışta da aynı kalmalı
       hold = { k: '', at: 0 }; return c;
     } return null;
   }
   const f1 = TP.f1, minTx = (st) => (st.half === 1.5 ? 'devre arası' : st.half === 1 && st.t > 45 ? '45+ dakika' : st.half === 2 && st.t > 90 ? '90+ dakika' : st.t + '. dakika');
   function why(c) { // tavsiyenin nedenleri
-    const m = c.m, R = [], x = calc(m), f = facts(m); if (x) { R.push({ t: 'Kalan sürede beklenen gol: ' + f1(x.left) + (x.pr ? ' (maçtan önce toplam ' + f1(x.pr[0] + x.pr[1]) + ' bekleniyordu).' : '.'), s: 0 }); if (c.key === 'AU') { const need = Math.floor(c.line) + 1 - (c.st.h + c.st.a); R.push({ t: c.no === 2 ? (need === 1 ? 'Bir gol daha yeter.' : need + ' gol daha gerekiyor.') : need === 1 ? 'Gol olmazsa tutar.' : 'Kalan sürede en çok ' + (need - 1) + ' gol olursa tutar.', s: 0 }); } if (c.st.rh !== c.st.ra) R.push({ t: (c.st.rh > c.st.ra ? m.home : m.away) + ' ' + (11 - Math.max(c.st.rh, c.st.ra)) + ' kişi kaldı.', s: 0 }); }
+    const m = c.m, R = [], x = c.x || calc(m), f = facts(m); if (x) { R.push({ t: 'Kalan sürede beklenen gol: ' + f1(x.left) + (x.pr ? ' (maçtan önce toplam ' + f1(x.pr[0] + x.pr[1]) + ' bekleniyordu).' : '.'), s: 0 }); if (c.key === 'AU') { const need = Math.floor(c.line) + 1 - (c.st.h + c.st.a); R.push({ t: c.no === 2 ? (need === 1 ? 'Bir gol daha yeter.' : need + ' gol daha gerekiyor.') : need === 1 ? 'Gol olmazsa tutar.' : 'Kalan sürede en çok ' + (need - 1) + ' gol olursa tutar.', s: 0 }); } if (c.st.rh !== c.st.ra) R.push({ t: (c.st.rh > c.st.ra ? m.home : m.away) + ' ' + (11 - Math.max(c.st.rh, c.st.ra)) + ' kişi kaldı.', s: 0 }); }
     if (f) { const L = ['sh', 'on', 'dan'].filter((k) => f[k]).map((k) => NAME[k] + ' ' + f[k][0] + '-' + f[k][1]); if (L.length) { const s = L.join(', '); R.push({ t: s[0].toLocaleUpperCase('tr-TR') + s.slice(1) + '.', s: c.push == null ? 0 : c.push > 0.15 ? 1 : c.push < -0.15 ? -1 : 0 }); } } return R;
   }
   const rec = (c) => ({ id: now().toString(36), at: now(), mid: c.m.id, ev: c.m.lid || c.m.pid, home: c.m.home, away: c.m.away, ko: c.m.ko, ci: c.m.ci, key: c.key, no: c.no, line: c.line, n: c.n, odd: c.odd, p: +c.p.toFixed(3), t: c.st.t, half: c.st.half, sc: [c.st.h, c.st.a] });
