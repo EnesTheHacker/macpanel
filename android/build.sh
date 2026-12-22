@@ -5,7 +5,7 @@
 set -e
 cd "$(dirname "$0")"
 OUT="$(realpath -m "${1:-macpanel.apk}")"; B="${BUILD:-$(mktemp -d)}"; rm -rf "$B"; mkdir -p "$B/gen" "$B/classes" "$B/assets/site"
-for f in index.html bg.html css js fonts img; do cp -r "../$f" "$B/assets/site/"; done
+for f in index.html bg.html saha.html css js fonts img; do cp -r "../$f" "$B/assets/site/"; done
 rm -f "$B"/assets/site/img/apk-qr.svg "$B"/assets/site/img/icon-*.png
 aapt package -f -m -J "$B/gen" -M AndroidManifest.xml -S res -I "$ANDROID_JAR"
 javac -nowarn -Xlint:-options --release 8 -encoding UTF-8 -cp "$ANDROID_JAR" -d "$B/classes" $(find src "$B/gen" -name '*.java')

@@ -23,7 +23,8 @@
       .catch((e) => { throw e && e.name === 'AbortError' ? new Error('zaman aşımı') : /^HTTP/.test(e && e.message) ? e : new Error('bağlantı yok'); })
       .finally(() => clearTimeout(t));
   }
-  const idd = (url) => get(url).then((j) => { if (!j || j.isSuccess === false || j.data == null) throw new Error((j && j.error && j.error.code) || 'boş yanıt'); net.idd.ok = now(); net.idd.err = ''; net.idd.fails = 0; return j.data; }, (e) => { net.idd.fails++; net.idd.err = e.message; throw e; });
+  const late = new Set(), lk = (u) => u.replace(/([?&]version=)\d+/, '$1'); // zayıf internette 15 saniyede inemeyen adres sonraki denemede daha uzun beklenir
+  const idd = (url) => { const k = lk(url), t0 = now(); return get(url, late.has(k) && !MT.BG ? 45000 : 0).then((j) => { if (now() - t0 < 8000) late.delete(k); if (!j || j.isSuccess === false || j.data == null) throw new Error((j && j.error && j.error.code) || 'boş yanıt'); net.idd.ok = now(); net.idd.err = ''; net.idd.fails = 0; return j.data; }, (e) => { if (e.message === 'zaman aşımı') late.add(k); net.idd.fails++; net.idd.err = e.message; throw e; }); };
 
   // ---------- maç kaydı ----------
   const clean = (s) => String(s == null ? '' : s).replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -123,19 +124,20 @@
   async function loadEvents(live) {
     const k = live ? 'l' : 'p', fresh = now() - fullAt[k] < (live ? 300000 : 1200000), v = fresh ? ver[k] : 0;
     const d = await idd(S + '/events?st=1&type=' + (live ? 1 : 0) + '&version=' + v);
-    const full = d.isdiff === false || !v; if (full) { // tam liste: listeden düşen maçların oranlarını kapat
+    if (d.isdiff === false || !v) { // tam liste: listeden düşen maçların oranlarını kapat
       const on = new Set(d.events.map((e) => String(e.i))); M.forEach((m) => { const id = live ? m.lid : m.pid; if (id && !on.has(id)) { const b = live ? m.l : m.p; if (b.ids.size && !b.gone) shut(b); if (live) m.live = false; } });
+      fullAt[k] = now();
     }
-    await U.each(d.events || [], (e) => { const m = upsert(e, live); if (m) { (live ? m.l : m.p).gone = false; if (live) m.live = true; } });
+    (d.events || []).forEach((e) => { const m = upsert(e, live); if (m) { (live ? m.l : m.p).gone = false; if (live) m.live = true; } });
     (d.rmi || []).forEach((i) => { const m = byEv.get(String(i && i.i ? i.i : i)); if (!m) return; shut(live ? m.l : m.p); if (live) m.live = false; });
     if (d.sc) Object.keys(d.sc).forEach((i) => { const s = d.sc[i]; if (s.sid && s.sid !== 1) return; const m = byEv.get(String(i)); if (m && m.ph !== 2) setScore(m, s, false); });
-    ver[k] = d.version || ver[k]; if (full) fullAt[k] = now(); relink(); touch();
+    ver[k] = d.version || ver[k]; relink(); touch();
   }
   const days = new Map(); // gün -> {at, ids}
   async function loadDay(d) {
     const r = await idd(T + '/live-results?sportId=1&date=' + d), ids = [];
     Object.keys(r.competitions || {}).forEach((i) => { const c = r.competitions[i]; if (!C.has(String(i))) C.set(String(i), comp(c)); });
-    await U.each(r.events || [], (e) => {
+    (r.events || []).forEach((e) => {
       const m = find(e.betradarId, [e.eventId, e.mapId]); if (!m.home) { m.home = clean(e.homeTeam); m.away = clean(e.awayTeam); } if (!m.ko) m.ko = e.eventDate; if (!m.ci) m.ci = String(e.ci);
       m.ph = e.phase; const s = (r.sc || {})[e.eventId]; if (s) setScore(m, s, e.phase === 2 || e.phase === 3); ids.push(m);
     });
@@ -172,33 +174,29 @@
   const logo = (u, z) => (u && /^https:\/\/img\.thesports\.com\//.test(u) ? u + '!w' + (z || 50) : '');
   function item(x) { const p = String(x.url || '').split('/').filter(Boolean); return { at: now(), id: p[p.length - 1] || '', home: x.home, away: x.away, ko: Date.parse(x.time) / 1000, country: x.country, cs: x.competition_slug, hl: x.home_logo, al: x.away_logo, hs: x.home_slug, as: x.away_slug, mlive: !!x.coverage_mlive, rank: x.status === 'upcoming' ? 0 : 1, st: x.status, tx: String(x.status_text || ''), min: x.live_minute == null ? null : parseInt(x.live_minute, 10), sc: x.home_score != null && x.home_score !== '' ? [+x.home_score, +x.away_score] : null }; }
   async function loadList(key, q) { const d = await ss('/v1/fixtures/?sport=football' + q + '&limit=200'); const L = (d.matches || []).map(item).filter((x) => x.id && x.ko); lists.set(key, { at: now(), list: L, full: L.length >= 200 ? L[L.length - 1].ko : 0 }); listRev++; relink(); touch(); return L; }
-  let linked = '', pairing = 0;
+  let linked = '';
   function relink() {
     const sig = listRev + ':' + M.size; if (sig === linked || !lists.size) return; linked = sig;
     const seen = new Set(), all = []; lists.forEach((v) => v.list.forEach((x) => { if (seen.has(x.id)) return; seen.add(x.id); all.push(x); }));
     const byId = new Map();
     const live = lists.get('canli'); if (live) { const L = new Map(live.list.map((x) => [x.id, x])); all.forEach((x, i) => { if (L.has(x.id)) all[i] = L.get(x.id); }); }
-    all.sort((a, b) => a.ko - b.ko); all.forEach((x) => byId.set(x.id, x)); const ks = all.map((x) => x.ko);
+    all.sort((a, b) => a.ko - b.ko); all.forEach((x) => byId.set(x.id, x)); const ks = all.map((x) => x.ko); let learned = false;
     M.forEach((m) => {
       if (m.ss) { const f = byId.get(m.ss.id); if (f) Object.assign(m.ss, { at: f.at, mlive: m.ss.mlive || f.mlive, st: f.st, tx: f.tx, min: f.min, sc: m.ss.swap && f.sc ? [f.sc[1], f.sc[0]] : f.sc }); return; }
       if (!m.home || !m.ko) return; let i = lb(ks, m.ko - 900); const near = []; while (i < all.length && all[i].ko <= m.ko + 900) near.push(all[i++]); if (!near.length) return;
-      if (m.rsg === psig(m, near)) return; // adaylar değişmediyse sonuç da değişmez
-      if (!m.pq) { m.pq = 1; pairing++; } U.later('e' + m.id, () => { m.pq = 0; pairing--; if (!m.ss && M.get(m.id) === m) pair(m, near); if (!pairing) touch(); });
+      const c = C.get(m.ci), sg = m.home + '|' + m.away + '|' + (c ? c.cc + c.name : '') + '|' + (m.noss ? m.noss.size : 0) + '|' + near.map((x) => x.id).join(); if (m.rsg === sg) return; m.rsg = sg; // adaylar değişmediyse sonuç da değişmez
+      const r = Q.find({ home: m.home, away: m.away, ko: m.ko, country: c ? Q.country(c.cc, c.name) : null }, near.filter((x) => !(m.noss && m.noss.has(x.id)))); if (!r) return;
+      const x = r.x, w = r.swap; m.ss = { at: x.at, id: x.id, swap: w, hs: w ? x.as : x.hs, as: w ? x.hs : x.as, hl: w ? x.al : x.hl, al: w ? x.hl : x.al, cs: x.cs, mlive: x.mlive, st: x.st, tx: x.tx, min: x.min, sc: x.sc && w ? [x.sc[1], x.sc[0]] : x.sc };
+      if (x.cs && m.ci && !SLUG[m.ci] && r.score > 0.9) { SLUG[m.ci] = x.cs; learn[m.ci] = x.cs; learned = true; }
     });
-  }
-  const psig = (m, near) => { const c = C.get(m.ci); return m.home + '|' + m.away + '|' + (c ? c.cc + c.name : '') + '|' + (m.noss ? m.noss.size : 0) + '|' + near.map((x) => x.id).join(); };
-  const paired = () => lists.size > 0 && !pairing; // eşleştirme bitti mi
-  function pair(m, near) {
-    m.rsg = psig(m, near); const c = C.get(m.ci), r = Q.find({ home: m.home, away: m.away, ko: m.ko, country: c ? Q.country(c.cc, c.name) : null }, near.filter((x) => !(m.noss && m.noss.has(x.id)))); if (!r) return;
-    const x = r.x, w = r.swap; m.ss = { at: x.at, id: x.id, swap: w, hs: w ? x.as : x.hs, as: w ? x.hs : x.as, hl: w ? x.al : x.hl, al: w ? x.hl : x.al, cs: x.cs, mlive: x.mlive, st: x.st, tx: x.tx, min: x.min, sc: x.sc && w ? [x.sc[1], x.sc[0]] : x.sc };
-    if (x.cs && m.ci && !SLUG[m.ci] && r.score > 0.9) { SLUG[m.ci] = x.cs; learn[m.ci] = x.cs; U.later('slug', () => U.store.set('slug', Object.assign(U.store.get('slug', {}), learn))); }
+    if (learned) U.store.set('slug', Object.assign(U.store.get('slug', {}), learn));
   }
   function lb(a, v) { let l = 0, h = a.length; while (l < h) { const q = (l + h) >> 1; if (a[q] < v) l = q + 1; else h = q; } return l; }
   // İki kaynak uzun süre farklı skor gösteriyorsa eşleşme yanlış olabilir: bağlantıyı kopar
   function audit() { M.forEach((m) => { if (!m.ss || !m.ss.sc || phase(m) !== 'live' || !m.sc) return; const same = m.ss.sc[0] === m.sc.h && m.ss.sc[1] === m.sc.a; if (same) m.ss.bad = 0; else if (!m.ss.bad) m.ss.bad = now(); else if (now() - m.ss.bad > 420000) { (m.noss = m.noss || new Set()).add(m.ss.id); D.delete(m.ss.id); m.ss = null; linked = ''; } }); }
   // Maçın SportScore kaydı yoksa ligini ayrıca sor
   const asked = new Map();
-  function seek(m) { if (!m.ss) { U.rush('e' + m.id); if (m.ss) touch(); } if (m.ss || (lists.size && pairing) || !m.ci || !m.ko) return Promise.resolve(m.ss); const s = SLUG[m.ci]; if (!s) return Promise.resolve(null); const d = new Date(m.ko * 1000).toISOString().slice(0, 10), k = 'lig:' + s + ':' + d; const l = lists.get(k); if (l && now() - l.at < 1200000) return Promise.resolve(null); if (asked.has(k)) return asked.get(k); const p = loadList(k, '&competition=' + s + '&date=' + d).then(() => m.ss, () => null).finally(() => asked.delete(k)); asked.set(k, p); return p; }
+  function seek(m) { if (m.ss || !m.ci || !m.ko) return Promise.resolve(m.ss); const s = SLUG[m.ci]; if (!s) return Promise.resolve(null); const d = new Date(m.ko * 1000).toISOString().slice(0, 10), k = 'lig:' + s + ':' + d; const l = lists.get(k); if (l && now() - l.at < 1200000) return Promise.resolve(null); if (asked.has(k)) return asked.get(k); const p = loadList(k, '&competition=' + s + '&date=' + d).then(() => m.ss, () => null).finally(() => asked.delete(k)); asked.set(k, p); return p; }
 
   const LAB = { 'Ball Possession': ['pos', 'Topla oynama', 1], 'Shots on Target': ['on', 'İsabetli şut'], 'Shots off Target': ['off', 'İsabetsiz şut'], Attacks: ['att', 'Atak'], 'Dangerous Attacks': ['dan', 'Tehlikeli atak'], Corners: ['co', 'Korner'], 'Corner Kicks': ['co', 'Korner'], Fouls: ['fo', 'Faul'], Offsides: ['of', 'Ofsayt'], Saves: ['sv', 'Kurtarış'], 'Yellow Cards': ['yc', 'Sarı kart'], 'Red Cards': ['rc', 'Kırmızı kart'], 'Total Shots': ['sh', 'Şut'] };
   const INC = { 1: ['goal', 'Gol'], 8: ['goal', 'Penaltıdan gol'], 17: ['goal', 'Kendi kalesine gol'], 3: ['yc', 'Sarı kart'], 4: ['rc', 'Kırmızı kart'], 9: ['sub', 'Oyuncu değişikliği'], 16: ['miss', 'Penaltı kaçtı'], 28: ['var', 'VAR incelemesi'], 29: ['so', 'Seri penaltı: gol'], 30: ['sox', 'Seri penaltı: kaçtı'] };
@@ -252,7 +250,7 @@
     job('fill', () => (hidden() ? 120000 : fillWork ? 1200 : 15000), async () => {
       const L = near(), w = L.filter((x) => x.ss && !x.p.ids.size && phase(x) === 'pre' && !fresh(D.get(x.ss.id), 1800000) && (x.wt || 0) < now() - 600000).slice(0, 4), q = L.find((x) => !x.ss && canSeek(x)); fillWork = w.length > 0 || !!q;
       w.forEach((x) => { x.wt = now(); }); await Promise.all(w.map((x) => ssDetail(x, 1800000)).concat(q ? [seek(q)] : []));
-    }, paired);
+    }, () => lists.size > 0);
     job('sslive', () => (MT.BG ? 80000 : hidden() ? 180000 : 60000), async () => { await loadList('canli', '&status=live'); audit(); }, () => liveCount() > 0 || want.pulse);
   }
   function tick() { if (MT.INAPP && !MT.BG && document.hidden) return; const t = now(); J.forEach((j) => { if (j.busy || t < j.next || (j.when && !j.when())) return; j.busy = true; Promise.resolve().then(j.fn).then(() => { j.fails = 0; j.next = now() + j.iv(); }, () => { j.fails++; j.next = now() + Math.min(120000, 4000 * Math.pow(2, Math.min(5, j.fails - 1))); touch(); }).finally(() => { j.busy = false; }); }); }
@@ -260,5 +258,5 @@
   let started = false;
   function start() { if (started) return; started = true; setup(); tick(); U.every(tick, 1000); if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (!document.hidden) { kick('live'); kick('day'); } }); if (g.addEventListener) g.addEventListener('online', () => { net.ss.fails = 0; kick(); }); }
 
-  MT.feed = { M, C, D, H, ST, net, days, want, start, kick, on: (f) => { subs.add(f); return () => subs.delete(f); }, rev: () => rev, ready: () => fullAt.p > 0 && fullAt.l > 0, get: (id) => M.get(id) || AK.get(id) || null, byEvent: (i) => byEv.get(String(i)) || null, phase, clock, state, score, alt, half: (m) => halfOf(m.s, m.sc && m.sc.min), mk, side, detail, loadDay, seek, ssDetail, ssForm, ssTeam, ssTable, tracker, logo, liveCount, SLUG, paired, _: { upsert, setScore, loadEvents, relink, lists, item, shape, setMarkets, job: J, loadList, comp } };
+  MT.feed = { M, C, D, H, ST, net, days, want, start, kick, on: (f) => { subs.add(f); return () => subs.delete(f); }, rev: () => rev, ready: () => fullAt.p > 0 && fullAt.l > 0, get: (id) => M.get(id) || AK.get(id) || null, byEvent: (i) => byEv.get(String(i)) || null, phase, clock, state, score, alt, half: (m) => halfOf(m.s, m.sc && m.sc.min), mk, side, detail, loadDay, seek, ssDetail, ssForm, ssTeam, ssTable, tracker, logo, liveCount, SLUG, paired: () => lists.size > 0, _: { upsert, setScore, loadEvents, relink, lists, item, shape, setMarkets, job: J, loadList, comp } };
 })(typeof window !== 'undefined' ? window : globalThis);

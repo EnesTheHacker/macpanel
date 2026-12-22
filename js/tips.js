@@ -19,12 +19,21 @@
     if (!T.length && ext && ext.odds) { const E = Q.targetsExt(ext.odds.map((k) => (ext.swap ? flip(k) : k))); if (E) { const y = Q.solve(E); if (y.err < 0.16) { r.ext = Q.joint(y); r.world = true; } } }
     memo.set(m.id, r); return r;
   }
-  // Bir maçın hesabı kısa sürer ama yüzlercesi art arda yapılınca telefon ekranı donar: sırayla yapılır
-  const stale = (m) => { const c = memo.get(m.id), ext = m.ss && F.D.get(m.ss.id); return !c || c.sig !== m.p.v + '|' + (ext && ext.odds ? ext.at : 0); };
+  /* Hesap sırası: bir maçın hesabı kısa sürer ama yüzlercesi art arda yapılınca telefon ekranı donar.
+     Maçlar sıraya alınır, aralarda ekrana ve dokunuşlara yer bırakılır. */
+  const Qu = new Set(), ends = new Set(); let qt = 0, due = 0, hurry = false;
+  const sigOf = (m) => { const ext = m.ss && F.D.get(m.ss.id); return m.p.v + '|' + (ext && ext.odds ? ext.at : 0); }, stale = (m) => { const c = memo.get(m.id); return !c || c.sig !== sigOf(m); };
   const known = (m) => memo.has(m.id);
-  const queue = (L) => L.forEach((m) => { if (stale(m)) U.later('p' + m.id, () => { if (F.phase(m) === 'pre') { fit(m); cands(m); } }); });
+  // Sayaç çok geç çaldıysa ekran kapalıdır (telefon sayaçları kısar): o zaman parçalar uzun olabilir. Kullanıcı sonucu bekliyorsa ara kısalır
+  const plan = () => { const w = hurry ? 8 : 25; due = performance.now() + w; qt = setTimeout(slice, w); };
+  function slice() {
+    const t = performance.now(), lim = t - due > 400 ? 60 : hurry ? 14 : 7;
+    for (const m of Qu) { Qu.delete(m); if (F.phase(m) === 'pre') { try { fit(m); cands(m); } catch (e) { memo.set(m.id, { sig: sigOf(m), own: null, ext: null }); console.error(e); } } if (performance.now() - t > lim) break; }
+    if (Qu.size) plan(); else { qt = 0; hurry = false; ends.forEach((f) => f()); }
+  }
+  function queue(L, now) { L.forEach((m) => { if (stale(m)) Qu.add(m); }); if (now && Qu.size) hurry = true; if (Qu.size && !qt) plan(); return Qu.size; }
   const dayList = (day) => { const L = [], t = Date.now() / 1000; F.M.forEach((m) => { if (m.pid && m.ko - t >= 30 && U.day(m.ko) === day && F.phase(m) === 'pre') L.push(m); }); return L.sort((a, b) => a.ko - b.ko); };
-  const prep = (day) => queue(dayList(day)); // günün maçlarını sıraya al
+  const prep = (day, now) => queue(dayList(day), now); // günün maçlarını sıraya al
   const ready = (day) => dayList(day).every(known);
   const flip = (k) => ({ key: k.key, rows: (k.rows || []).map((r) => (k.key === '1x2' ? { company: r.company, home: r.away, draw: r.draw, away: r.home } : r)) });
   // Bir seçeneğin ihtimali (0-1); dünya bürolarının oranı varsa ağırlık onda
@@ -120,5 +129,5 @@ const near = (v) => (v >= 10 ? Math.round(v) : v >= 4 ? Math.round(v * 10) / 10 
       if (P.length < n) return; P.forEach((c) => used.add(c.m.id)); P.sort((a, b) => a.m.ko - b.m.ko); out.push({ kind: k, name: KIND[k][0], note, legs: P, odd: P.reduce((t, c) => t * c.odd, 1), p: P.reduce((t, c) => t * c.p, 1) });
     }); return out;
   }
-  MT.tips = { KIND, fit, info, world, prob, cands, best, list, coupons, why, story, level, price, formOf, f1, nde, nsi, stale, queue, prep, ready, reset: () => { memoC.clear(); } };
+  MT.tips = { KIND, fit, info, world, prob, cands, best, list, coupons, why, story, level, price, formOf, f1, nde, nsi, stale, queue, prep, ready, onIdle: (f) => ends.add(f), reset: () => { memoC.clear(); } };
 })(typeof window !== 'undefined' ? window : globalThis);

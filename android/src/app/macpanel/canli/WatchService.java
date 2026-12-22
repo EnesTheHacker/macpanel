@@ -34,6 +34,7 @@ public final class WatchService extends Service {
     private PowerManager.WakeLock lock;
     private volatile long beat;
     private long alarm;
+    private boolean waiting;
     private String status = "Canlı maçlar izleniyor";
 
     static void start(Context c) {
@@ -73,7 +74,13 @@ public final class WatchService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
-        if (web == null) load();
+        if (web == null && !waiting) {
+            if (MainActivity.front) { // uygulamanın ekranı da şimdi açılıyor: işlemciyi önce ona bırak
+                waiting = true;
+                lock.acquire(20000);
+                h.postDelayed(first, 5000);
+            } else load();
+        }
         return START_STICKY;
     }
 
@@ -85,6 +92,8 @@ public final class WatchService extends Service {
     @SuppressLint("SetJavaScriptEnabled")
     private void load() {
         h.removeCallbacks(reload);
+        h.removeCallbacks(first);
+        waiting = false;
         lock.acquire(90000);
         beat = SystemClock.uptimeMillis();
         sleepUntil(900);
@@ -132,6 +141,14 @@ public final class WatchService extends Service {
         web = null;
         if (v != null) v.destroy();
     }
+
+    private final Runnable first = new Runnable() {
+        @Override
+        public void run() {
+            waiting = false;
+            if (web == null) load();
+        }
+    };
 
     private final Runnable reload = new Runnable() {
         @Override

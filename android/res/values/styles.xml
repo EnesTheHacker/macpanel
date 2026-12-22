@@ -6,4 +6,8 @@
         <item name="android:navigationBarColor">@color/bar</item>
         <item name="android:colorAccent">@color/green</item>
     </style>
+    <style name="Saha" parent="@android:style/Theme.Material.Light.Dialog.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimAmount">0.6</item>
+    </style>
 </resources>

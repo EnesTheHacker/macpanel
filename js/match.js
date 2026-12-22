@@ -75,8 +75,9 @@
       const xh = key(x.home).f, xa = key(x.away).f, base = dt === 0 ? 0 : dt <= 300 ? 0.02 : 0.06;
       for (const sw of [false, true]) {
         if (sw ? !same(fh, xa) || !same(fa, xh) : !same(fh, xh) || !same(fa, xa)) continue; // kadın / U21 / B takımı farklıysa aynı maç değildir
-        const p = sim(m.home, sw ? x.away : x.home), q = sim(m.away, sw ? x.home : x.away), hi = Math.max(p, q), lo = Math.min(p, q);
         const xc = x.country === 'Hong Kong, China' ? 'China' : x.country, cc = m.country && xc ? m.country === xc : null; // ülke de tutmalı
+        const p = sim(m.home, sw ? x.away : x.home); if (p < 0.12 && !(cc === true && dt === 0)) continue; // ev sahibi hiç benzemiyorsa ikinci takıma bakmaya gerek yok
+        const q = sim(m.away, sw ? x.home : x.away), hi = Math.max(p, q), lo = Math.min(p, q);
         if (cc === false && hi + lo < 1.7) continue;
         const ok = (p >= 0.5 && q >= 0.5) || (hi >= 0.8 && lo >= 0.3) || (hi >= 0.95 && lo >= 0.12 && dt <= 300) || (cc === true && hi >= 0.85 && dt === 0);
         if (!ok) continue; const sc = (p + q) / 2 - base - (sw ? 0.05 : 0);

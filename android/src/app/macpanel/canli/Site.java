@@ -36,6 +36,7 @@ final class Site {
         Map<String, String> h = new HashMap<String, String>();
         h.put("Cache-Control", "no-store");
         if (p.equals("bg.html")) h.put("Content-Security-Policy", "default-src 'none'; script-src 'self' 'unsafe-inline'; worker-src blob:; connect-src https://sportsbookv2.iddaa.com https://statisticsv2.iddaa.com https://sportscore.com");
+        if (p.equals("saha.html")) h.put("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; frame-src https://sportscore.com");
         try {
             if (p.contains("..")) throw new IOException(p);
             String t = type(p);

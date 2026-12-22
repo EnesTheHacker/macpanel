@@ -44,6 +44,7 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity {
     static MainActivity me;
     static boolean front;
+    private static boolean pitch; // saha penceresi üstte açık; uygulama arkada hâlâ görünüyor
     private static final String GO = "(m=[A-Za-z0-9]{1,40}|bulten|canli|tavsiye|kupon)";
 
     private final Handler h = new Handler(Looper.getMainLooper());
@@ -180,6 +181,7 @@ public final class MainActivity extends Activity {
                 return true;
             }
         });
+        if (Build.VERSION.SDK_INT >= 29) Hang.watch(web);
         box.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         web.loadUrl(Site.BASE + "index.html?app=1" + (go.isEmpty() ? "" : "#" + go));
         go = "";
@@ -256,7 +258,7 @@ public final class MainActivity extends Activity {
     private void state() {
         try {
             PackageInfo p = getPackageManager().getPackageInfo(getPackageName(), 0);
-            send("st", new JSONObject().put("on", Site.on(this)).put("perm", Note.allowed(this)).put("bat", freeBattery()).put("ver", p.versionName).put("code", p.versionCode));
+            send("st", new JSONObject().put("on", Site.on(this)).put("perm", Note.allowed(this)).put("bat", freeBattery()).put("saha", Build.VERSION.SDK_INT >= 28).put("ver", p.versionName).put("code", p.versionCode));
         } catch (JSONException | PackageManager.NameNotFoundException ignored) {
             // kendi paketimiz hep bulunur
         }
@@ -289,6 +291,11 @@ public final class MainActivity extends Activity {
             } catch (JSONException ignored) {
                 // olamaz
             }
+        } else if (c.equals("saha")) {
+            String id = o.optString("id");
+            if (Build.VERSION.SDK_INT < 28 || !id.matches(SahaActivity.ID)) return;
+            pitch = true;
+            startActivity(new Intent(this, SahaActivity.class).putExtra("id", id).putExtra("t", o.optString("t")));
         } else if (c.equals("copy")) {
             ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Kupon", o.optString("t")));
         } else if (c.equals("col")) {
@@ -373,18 +380,20 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         front = true;
+        pitch = false;
         if (Site.on(this)) WatchService.start(this);
         state();
     }
 
     @Override
     protected void onPause() {
-        front = false;
+        if (!pitch) front = false;
         super.onPause();
     }
 
     @Override
     protected void onStop() {
+        front = pitch = false;
         if (web != null) web.onPause();
         super.onStop();
     }
