@@ -1,32 +1,48 @@
 # MaçPanel
 
-Canlı maç takip paneli: aynı anda bir ila altı maçı sahada izle, istatistikleri gör, skor listesindeki oranlara dokunarak sanal kupon hazırla.
+Günün iddaa bülteni, bütün oranlar, canlı skorlar, maç tavsiyeleri ve kupon takibi. Site olarak tarayıcıda, uygulama olarak Android'de çalışır.
 
-**Site:** https://enesthehacker.github.io/macpanel/
+- **Site:** https://enesthehacker.github.io/macpanel/
+- **Android uygulaması:** https://enesthehacker.github.io/macpanel/macpanel.apk
 
 ## Neler var
 
-- **Gerçek maçlar:** Bugünün maçları 365Scores'un herkese açık servisinden gelir: skor, saniyeli maç saati, topla oynama, gol beklentisi (xG), şut, isabetli şut, korner, faul, kart, ofsayt, atak, pas, taç, kale vuruşu, goller, kartlar ve oyuncu değişiklikleri. İzlenen maçlar 12-20 saniyede bir yenilenir.
-- **Saha görünümü:** Şutlar 365Scores'un şut haritasından gelir; top, şutun sahada atıldığı yerde gösterilir. Korner, faul, taç ve ofsayt istatistik değişimlerinden çıkarılır; bunların yeri yaklaşıktır.
-- **Oranlar:** İşaretsiz oranlar Bet365'in 365Scores'ta yayınlanan oranlarıdır: maç sonucu, çifte şans, gol alt/üst, karşılıklı gol, ilk yarı ve bazı maçlarda korner, kart ve isabetli şut alt/üst. ≈ işaretli oranlar bu oranlara uydurulan modelden hesaplanır; bir bahis sitesinin oranı değildir.
-- **Hedef takibi:** "Başakşehir isabetli şut 5.5 Üst" gibi hedefler ilerleme çubuğuyla takip edilir.
-- **Favoriler ve bildirim:** Maçın yanındaki yıldızla favorilere ekle; favori maçlar listenin en üstünde durur. Gol (gerçek veride oyuncu adıyla), kırmızı kart, gol iptali, devre arası, ikinci yarı ve maç sonunda haber verir. Zil düğmesiyle sistem bildirimleri açılır: site bir sekmede açık kaldıkça arka planda da bildirim gelir; sekme kapalıyken gelmez. Telefonlarda çoğunlukla yalnızca site ekrandayken çalışır.
-- **Tema:** Cihazın temasını izler; ay/güneş düğmesiyle değiştirilebilir. OBS için adresin sonuna `?tema=koyu` ekle.
-- **Sanal kupon:** Seçimleri topla, istersen kendi bahis sitendeki oranı yaz, kaydet. Kuponlar sanaldır: para yatırılmaz, yalnızca tarayıcında saklanır.
+- **Bülten:** Günün bütün maçları. Maç sonucu, çifte şans, 1.5 / 2.5 / 3.5 alt/üst ve karşılıklı gol listede görünür; "+" düğmesi maçın bütün oranlarını açar.
+- **Canlı:** Oynanan maçlar için saha görüntüsü, istatistikler, canlı oranlar ve canlı tavsiyeler. "Yayın görünümü" OBS için tam ekran düzendir.
+- **Tavsiyeler:** Maç öncesi tavsiyeler, hazır kuponlar ve oynanan maçlardan öne çıkan bahisler. Her birinin ihtimali, adil oranı ve nedeni yazar; sonuçları kaydedilir.
+- **Kuponum:** Oranlara dokunarak kupon hazırla, takip et; maçlar bitince kendiliğinden sonuçlanır. Kuponlar sanaldır, para yatırılmaz, yalnızca o cihazda saklanır.
+- **Bildirimler:** Canlı tavsiyeler; favori ve kupon maçlarında gol, kırmızı kart, devre arası ve maç sonu; kupon sonucu.
 
-## Ligler
+## Android uygulaması
 
-Süper Lig, 1. Lig, Premier League, LaLiga, Serie A, Bundesliga, Ligue 1, Şampiyonlar Ligi, Avrupa Ligi, Konferans Ligi, Eredivisie, Liga Portugal, Championship, 2. Bundesliga, Belçika Pro Lig, İskoçya Premiership.
+Uygulama kapalıyken ve ekran kilitliyken de canlı maçları izler, uygun bir bahis çıkınca bildirim gönderir.
 
-## Kullanım
+1. `macpanel.apk` dosyasını telefona indir ve aç. Telefon sorarsa bu kaynaktan yüklemeye izin ver.
+2. Uygulamada "Bildirimleri aç"a dokun, bildirim iznini ver ve pil kısıtlamasını kaldır.
+3. Xiaomi, Huawei, Oppo, Vivo ve Samsung gibi telefonlarda ayarlardan uygulama için "otomatik başlatma"yı aç ve onu uykuya alınan uygulamalardan çıkar; yoksa telefon arka plandaki izlemeyi durdurabilir.
 
-- **Tarayıcıda:** Yukarıdaki site bağlantısını aç.
-- **Yayında (OBS):** Kaynak ekle > Tarayıcı > URL olarak site bağlantısını yaz (koyu tema için `https://enesthehacker.github.io/macpanel/?tema=koyu`). Genişlik 1920, yükseklik 1080 iyi sonuç verir.
-- **Kendi bilgisayarında:** Depoyu indir (Code > Download ZIP), çıkar ve `index.html` dosyasına çift tıkla. Kurulum gerekmez.
-- **Simülasyon:** Adresin sonuna `#sim` eklersen gerçek veri yerine simülasyon açılır.
+İzleme açıkken bildirim çubuğunda sessiz bir "canlı maç izleniyor" bildirimi durur; Android bunu zorunlu tutar. Üzerindeki "Durdur" izlemeyi kapatır. Android 8 ve üstünde çalışır.
 
-## Notlar
+## Yayında kullanmak (OBS)
 
-- Veri TV yayınından 15-60 saniye geride olabilir.
-- 365Scores'a ulaşılamazsa site simülasyona geçer; üstteki uyarı nedenini de yazar (ör. HTTP 403). "Yeniden dene" tekrar bağlanır.
-- 365Scores ve Bet365 ile bir bağlantısı yoktur. 365Scores'un bu servisi resmî olarak belgelenmemiştir; ileride değişirse veri gelmeyebilir.
+Kaynak ekle > Tarayıcı > URL: `https://enesthehacker.github.io/macpanel/#yayin`. Genişlik 1920, yükseklik 1080 iyi sonuç verir. Koyu tema için `https://enesthehacker.github.io/macpanel/?tema=koyu#yayin`. Kuponu OBS'te göstermek için kaynağa sağ tıkla, "Etkileşim"i seç ve kuponu orada hazırla; OBS'in kaydı tarayıcınınkinden ayrıdır.
+
+## Tavsiyeler nasıl hesaplanıyor
+
+- **Maç öncesi:** Oranlardan iki takımın gol beklentisi çıkarılır, dünya oranları ve takımların son maçlarıyla karşılaştırılır. İhtimali yüksek olup oranı en az kesilmiş bahis öne çıkar.
+- **Canlı:** Maçtan önceki beklenti dakikaya, skora ve kırmızı karta göre yeniden hesaplanır, canlı oranlarla birleştirilir. Hesap, 14-21 Aralık 2026'da bitmiş ve ayarlarda hiç kullanılmamış 561 maçta denendi: %70-80 ihtimal verilen sonuçların %75'i gerçekleşti.
+- **Garanti değildir.** Tavsiye bir hesaptır. Canlı oranlarda oynanan her 100 TL'nin ortalama 20 TL'den fazlası oranların içinde kalır; uzun vadede kazandıran bir yöntem değildir. 18+
+
+## Veri
+
+Maçlar, skorlar ve oranlar İddaa'nın herkese açık veri servisinden gelir. Saha görüntüsü, istatistik ve form: [Powered by SportScore](https://sportscore.com/). İddaa'nın oran açmadığı maçlarda ≈ işaretli oranlar dünya bürolarının oranlarından hesaplanır. Veri TV yayınından geride olabilir; oynamadan önce oranı kendi sitenden kontrol et. İddaa ve SportScore ile bir bağlantısı yoktur; servisler değişirse veri gelmeyebilir.
+
+## Geliştirme
+
+Site derleme gerektirmez: `index.html`, `css/`, `js/`. Uygulamanın kaynağı `android/` klasöründedir ve sitenin dosyalarını içinde taşır:
+
+```
+ANDROID_JAR=<android.jar> KEY=<imza.jks> KEY_PASS=<parola> android/build.sh macpanel.apk
+```
+
+Yeni sürüm: `android/AndroidManifest.xml` içindeki `versionCode` ve `versionName` artırılır, aynı anahtarla derlenir, `surum.json` aynı numaraya getirilir. Uygulama açıldığında yeni sürümü haber verir. İmza anahtarı depoda tutulmaz; anahtar kaybolursa kurulu uygulama güncellenemez.
